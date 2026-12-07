@@ -9,15 +9,13 @@ import {
   CircleAlert,
   FolderKanban,
   Server,
+  Layers,
+  Cloud,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 
-type ProjectsResponse = {
-  data: {
-    id: string;
-    name: string;
-    description: string | null;
-  }[];
+type ApiResponse<T> = {
+  data: T[];
   meta: {
     total: number;
     page: number;
@@ -48,30 +46,23 @@ type ServerRecord = {
   };
 };
 
-type ServersResponse = {
-  data: ServerRecord[];
-  meta: {
-    total: number;
-    page: number;
-    limit: number;
-  };
+type Project = {
+  id: string;
+  name: string;
+  description: string | null;
 };
 
-const applications = [
-  { name: "Web Portal", environment: "Production", status: "Running" },
-  { name: "API Service", environment: "Production", status: "Running" },
-  { name: "Background Worker", environment: "Staging", status: "Stopped" },
-];
-
-const monitoring = [
-  { time: "09:00", cpu: 35, ram: 48 },
-  { time: "10:00", cpu: 42, ram: 51 },
-  { time: "11:00", cpu: 38, ram: 49 },
-  { time: "12:00", cpu: 56, ram: 58 },
-  { time: "13:00", cpu: 48, ram: 55 },
-  { time: "14:00", cpu: 68, ram: 65 },
-  { time: "15:00", cpu: 52, ram: 61 },
-];
+type Environment = {
+  id: string;
+  name: string;
+  type: string;
+  project: {
+    name: string;
+  };
+  _count: {
+    servers: number;
+  };
+};
 
 const statusConfig: Record<
   ServerStatus,
@@ -96,7 +87,7 @@ const statusConfig: Record<
 };
 
 function ServerStatusBadge({ status }: { status: ServerStatus }) {
-  const config = statusConfig[status];
+  const config = statusConfig[status] || statusConfig.UNKNOWN;
 
   return (
     <span
@@ -108,170 +99,54 @@ function ServerStatusBadge({ status }: { status: ServerStatus }) {
   );
 }
 
-function MonitoringChart() {
-  const chartWidth = 600;
-  const chartHeight = 190;
-  const paddingX = 35;
-  const paddingY = 15;
-
-  function getPoints(key: "cpu" | "ram") {
-    return monitoring
-      .map((point, index) => {
-        const x =
-          paddingX +
-          (index * (chartWidth - paddingX * 2)) / (monitoring.length - 1);
-
-        const y =
-          chartHeight -
-          paddingY -
-          (point[key] / 100) * (chartHeight - paddingY * 2);
-
-        return `${x},${y}`;
-      })
-      .join(" ");
-  }
-
-  return (
-    <div>
-      <div className="mb-4 flex flex-wrap items-center gap-4 text-xs">
-        <span className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-blue-600" />
-          CPU usage
-        </span>
-
-        <span className="flex items-center gap-2">
-          <span className="h-2.5 w-2.5 rounded-full bg-violet-500" />
-          RAM usage
-        </span>
-      </div>
-
-      <div className="w-full overflow-hidden">
-        <svg
-          viewBox={`0 0 ${chartWidth} ${chartHeight + 25}`}
-          className="w-full"
-          role="img"
-          aria-label="Illustrative CPU and RAM usage chart"
-        >
-          {[0, 25, 50, 75, 100].map((value) => {
-            const y =
-              chartHeight -
-              paddingY -
-              (value / 100) * (chartHeight - paddingY * 2);
-
-            return (
-              <g key={value}>
-                <line
-                  x1={paddingX}
-                  y1={y}
-                  x2={chartWidth - paddingX}
-                  y2={y}
-                  stroke="#e2e8f0"
-                  strokeDasharray="4 4"
-                />
-
-                <text
-                  x={paddingX - 8}
-                  y={y + 4}
-                  textAnchor="end"
-                  fill="#64748b"
-                  fontSize="10"
-                >
-                  {value}%
-                </text>
-              </g>
-            );
-          })}
-
-          <polyline
-            points={getPoints("cpu")}
-            fill="none"
-            stroke="#2563eb"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          <polyline
-            points={getPoints("ram")}
-            fill="none"
-            stroke="#8b5cf6"
-            strokeWidth="3"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-
-          {monitoring.map((point, index) => {
-            const x =
-              paddingX +
-              (index * (chartWidth - paddingX * 2)) / (monitoring.length - 1);
-
-            return (
-              <text
-                key={point.time}
-                x={x}
-                y={chartHeight + 18}
-                fill="#64748b"
-                fontSize="10"
-                textAnchor="middle"
-              >
-                {point.time}
-              </text>
-            );
-          })}
-        </svg>
-      </div>
-
-      <p className="mt-3 text-xs text-slate-400">
-        Illustrative data only · Not connected to live servers
-      </p>
-    </div>
-  );
-}
-
 export default function Home() {
-  const [projectCount, setProjectCount] = useState<number | null>(null);
-
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [environments, setEnvironments] = useState<Environment[]>([]);
   const [servers, setServers] = useState<ServerRecord[]>([]);
-  const [serverCount, setServerCount] = useState<number | null>(null);
-  const [serversLoading, setServersLoading] = useState(true);
-  const [serversError, setServersError] = useState<string | null>(null);
+
+  const [projectCount, setProjectCount] = useState(0);
+  const [environmentCount, setEnvironmentCount] = useState(0);
+  const [serverCount, setServerCount] = useState(0);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    async function loadProjects() {
+    async function loadDashboard() {
       try {
-        const result = await apiRequest<ProjectsResponse>("/api/projects");
-        setProjectCount(result.meta.total);
-      } catch (error) {
-        console.error("Could not load projects:", error);
-      }
-    }
+        setLoading(true);
+        setError(null);
 
-    async function loadServers() {
-      try {
-        setServersLoading(true);
-        setServersError(null);
+        const [projectResult, environmentResult, serverResult] =
+          await Promise.all([
+            apiRequest<ApiResponse<Project>>("/api/projects?limit=100"),
+            apiRequest<ApiResponse<Environment>>(
+              "/api/environments?limit=100"
+            ),
+            apiRequest<ApiResponse<ServerRecord>>(
+              "/api/servers?limit=100"
+            ),
+          ]);
 
-        const result = await apiRequest<ServersResponse>(
-          "/api/servers?limit=100"
+        setProjects(projectResult.data);
+        setEnvironments(environmentResult.data);
+        setServers(serverResult.data);
+
+        setProjectCount(projectResult.meta.total);
+        setEnvironmentCount(environmentResult.meta.total);
+        setServerCount(serverResult.meta.total);
+      } catch (err) {
+        console.error("Could not load dashboard:", err);
+        setError(
+          "Could not load dashboard data. Please check your connection."
         );
-
-        setServers(result.data);
-        setServerCount(result.meta.total);
-      } catch (error) {
-        console.error("Could not load servers:", error);
-        setServersError("Could not load servers. Please try again.");
       } finally {
-        setServersLoading(false);
+        setLoading(false);
       }
     }
 
-    loadProjects();
-    loadServers();
+    loadDashboard();
   }, []);
-
-  const runningCount = applications.filter(
-    (app) => app.status === "Running"
-  ).length;
 
   const onlineCount = servers.filter(
     (server) => server.status === "ONLINE"
@@ -285,38 +160,46 @@ export default function Home() {
     (server) => server.status === "OFFLINE"
   ).length;
 
+  const unknownCount = servers.filter(
+    (server) => server.status === "UNKNOWN"
+  ).length;
+
   const activeAlerts = degradedCount + offlineCount;
+
+  const providerDistribution = Object.entries(
+    servers.reduce<Record<string, number>>((result, server) => {
+      const provider = server.provider || "Unknown";
+      result[provider] = (result[provider] || 0) + 1;
+      return result;
+    }, {})
+  ).sort((a, b) => b[1] - a[1]);
 
   const stats = [
     {
       label: "Total Projects",
-      value: projectCount === null ? "—" : String(projectCount),
-      detail: "Across all environments",
+      value: projectCount,
+      detail: "Registered cloud projects",
       icon: FolderKanban,
       color: "text-blue-600 bg-blue-50",
     },
     {
-      label: "Total Servers",
-      value: serverCount === null ? "—" : String(serverCount),
-      detail: serversLoading
-        ? "Loading server inventory"
-        : `${servers.length} loaded from API`,
-      icon: Server,
+      label: "Environments",
+      value: environmentCount,
+      detail: "Across all projects",
+      icon: Layers,
       color: "text-violet-600 bg-violet-50",
     },
     {
-      label: "Applications",
-      value: String(applications.length),
-      detail: `${runningCount} currently running`,
-      icon: Boxes,
+      label: "Total Servers",
+      value: serverCount,
+      detail: "Registered infrastructure",
+      icon: Server,
       color: "text-emerald-600 bg-emerald-50",
     },
     {
       label: "Active Alerts",
-      value: serversLoading ? "—" : String(activeAlerts),
-      detail: serversError
-        ? "Server status unavailable"
-        : `${degradedCount} degraded · ${offlineCount} offline`,
+      value: activeAlerts,
+      detail: "Degraded or offline servers",
       icon: CircleAlert,
       color: "text-amber-600 bg-amber-50",
     },
@@ -366,6 +249,12 @@ export default function Home() {
           </div>
         </header>
 
+        {error && (
+          <div className="mb-6 rounded-lg bg-red-50 p-4 text-sm text-red-600">
+            {error}
+          </div>
+        )}
+
         {/* Statistics */}
         <div className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {stats.map((stat) => {
@@ -387,7 +276,7 @@ export default function Home() {
                 </div>
 
                 <p className="my-3 text-3xl font-bold">
-                  {stat.value}
+                  {loading ? "—" : stat.value}
                 </p>
 
                 <p className="text-xs text-slate-500">
@@ -398,35 +287,109 @@ export default function Home() {
           })}
         </div>
 
-        {/* Monitoring */}
+        {/* Server Status */}
         <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="font-semibold">
-                Resource monitoring
-              </h3>
-
-              <p className="mt-1 text-sm text-slate-500">
-                CPU and RAM usage throughout the day
-              </p>
-            </div>
-
-            <span className="rounded-full bg-slate-100 px-3 py-1 text-xs text-slate-600">
-              Last 7 hours · Sample
-            </span>
+          <div className="mb-5">
+            <h3 className="font-semibold">Server status</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Current status of registered infrastructure
+            </p>
           </div>
 
-          <MonitoringChart />
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {[
+              {
+                label: "Online",
+                value: onlineCount,
+                color: "bg-emerald-500",
+              },
+              {
+                label: "Degraded",
+                value: degradedCount,
+                color: "bg-amber-500",
+              },
+              {
+                label: "Offline",
+                value: offlineCount,
+                color: "bg-red-500",
+              },
+              {
+                label: "Unknown",
+                value: unknownCount,
+                color: "bg-slate-400",
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="rounded-lg border border-slate-100 p-4"
+              >
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`h-2.5 w-2.5 rounded-full ${item.color}`}
+                  />
+                  <p className="text-sm text-slate-500">
+                    {item.label}
+                  </p>
+                </div>
+
+                <p className="mt-3 text-2xl font-bold">
+                  {loading ? "—" : item.value}
+                </p>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Provider Distribution */}
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-5">
+            <h3 className="font-semibold">Cloud provider distribution</h3>
+            <p className="mt-1 text-sm text-slate-500">
+              Number of registered servers per provider
+            </p>
+          </div>
+
+          {loading ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              Loading provider data...
+            </p>
+          ) : providerDistribution.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              No server data available.
+            </p>
+          ) : (
+            <div className="space-y-5">
+              {providerDistribution.map(([provider, count]) => {
+                const percentage =
+                  serverCount > 0 ? (count / serverCount) * 100 : 0;
+
+                return (
+                  <div key={provider}>
+                    <div className="mb-2 flex justify-between text-sm">
+                      <span className="font-medium">{provider}</span>
+                      <span className="text-slate-500">
+                        {count} servers
+                      </span>
+                    </div>
+
+                    <div className="h-2.5 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-blue-600"
+                        style={{ width: `${percentage}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Server Overview */}
         <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h3 className="font-semibold">
-                Server overview
-              </h3>
-
+              <h3 className="font-semibold">Server overview</h3>
               <p className="mt-1 text-sm text-slate-500">
                 Real server inventory from your database
               </p>
@@ -440,81 +403,29 @@ export default function Home() {
             </a>
           </div>
 
-          <div className="mb-4 flex flex-wrap gap-3 text-xs">
-            <span className="rounded-full bg-emerald-100 px-3 py-1 text-emerald-700">
-              {onlineCount} Online
-            </span>
-
-            <span className="rounded-full bg-amber-100 px-3 py-1 text-amber-700">
-              {degradedCount} Degraded
-            </span>
-
-            <span className="rounded-full bg-red-100 px-3 py-1 text-red-700">
-              {offlineCount} Offline
-            </span>
-          </div>
-
-          {serversError && (
-            <p className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-600">
-              {serversError}
-            </p>
-          )}
-
           <div className="overflow-x-auto">
             <table className="w-full min-w-[850px] text-left text-sm">
               <thead>
                 <tr className="border-b border-slate-200 text-slate-500">
-                  <th className="px-3 py-3 font-medium">
-                    Server
-                  </th>
-
-                  <th className="px-3 py-3 font-medium">
-                    IP Address
-                  </th>
-
-                  <th className="px-3 py-3 font-medium">
-                    Provider
-                  </th>
-
-                  <th className="px-3 py-3 font-medium">
-                    Region
-                  </th>
-
-                  <th className="px-3 py-3 font-medium">
-                    Resources
-                  </th>
-
-                  <th className="px-3 py-3 font-medium">
-                    Status
-                  </th>
+                  <th className="px-3 py-3 font-medium">Server</th>
+                  <th className="px-3 py-3 font-medium">IP Address</th>
+                  <th className="px-3 py-3 font-medium">Provider</th>
+                  <th className="px-3 py-3 font-medium">Region</th>
+                  <th className="px-3 py-3 font-medium">Resources</th>
+                  <th className="px-3 py-3 font-medium">Status</th>
                 </tr>
               </thead>
 
               <tbody>
-                {serversLoading ? (
+                {loading ? (
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="px-3 py-8 text-center text-slate-500"
-                    >
+                    <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
                       Loading servers...
-                    </td>
-                  </tr>
-                ) : serversError ? (
-                  <tr>
-                    <td
-                      colSpan={6}
-                      className="px-3 py-8 text-center text-red-500"
-                    >
-                      Unable to display servers.
                     </td>
                   </tr>
                 ) : servers.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={6}
-                      className="px-3 py-8 text-center text-slate-500"
-                    >
+                    <td colSpan={6} className="px-3 py-8 text-center text-slate-500">
                       No servers registered yet.
                     </td>
                   </tr>
@@ -525,12 +436,11 @@ export default function Home() {
                       className="border-b border-slate-100 last:border-0 hover:bg-slate-50"
                     >
                       <td className="px-3 py-4">
-                        <p className="font-medium">
-                          {server.name}
-                        </p>
-
+                        <p className="font-medium">{server.name}</p>
                         <p className="mt-1 text-xs text-slate-500">
-                          {server.operatingSystem || server.hostname || "No extra details"}
+                          {server.operatingSystem ||
+                            server.hostname ||
+                            "No extra details"}
                         </p>
                       </td>
 
@@ -538,9 +448,7 @@ export default function Home() {
                         {server.ipAddress || "—"}
                       </td>
 
-                      <td className="px-3 py-4">
-                        {server.provider}
-                      </td>
+                      <td className="px-3 py-4">{server.provider}</td>
 
                       <td className="px-3 py-4 text-slate-500">
                         {server.region}
@@ -562,93 +470,130 @@ export default function Home() {
             </table>
           </div>
 
-          {!serversLoading && !serversError && serverCount !== null && (
+          {!loading && (
             <p className="mt-4 text-xs text-slate-400">
               Showing {servers.length} of {serverCount} registered servers.
             </p>
           )}
         </section>
 
+        {/* Environment Overview */}
+        <section className="mb-6 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="mb-5 flex items-center justify-between">
+            <div>
+              <h3 className="font-semibold">Environment overview</h3>
+              <p className="mt-1 text-sm text-slate-500">
+                Environments grouped by project
+              </p>
+            </div>
+
+            <a
+              href="/environments"
+              className="flex items-center gap-1 text-sm font-medium text-blue-600 hover:text-blue-800"
+            >
+              View environments <ArrowUpRight size={16} />
+            </a>
+          </div>
+
+          {loading ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              Loading environments...
+            </p>
+          ) : environments.length === 0 ? (
+            <p className="py-6 text-center text-sm text-slate-500">
+              No environments registered yet.
+            </p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b border-slate-200 text-slate-500">
+                    <th className="px-3 py-3 font-medium">Environment</th>
+                    <th className="px-3 py-3 font-medium">Type</th>
+                    <th className="px-3 py-3 font-medium">Project</th>
+                    <th className="px-3 py-3 font-medium">Servers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {environments.map((environment) => (
+                    <tr
+                      key={environment.id}
+                      className="border-b border-slate-100 last:border-0"
+                    >
+                      <td className="px-3 py-4 font-medium">
+                        {environment.name}
+                      </td>
+                      <td className="px-3 py-4">
+                        {environment.type}
+                      </td>
+                      <td className="px-3 py-4 text-slate-500">
+                        {environment.project.name}
+                      </td>
+                      <td className="px-3 py-4">
+                        {environment._count.servers}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </section>
+
         {/* Quick Links */}
         <section className="mb-6 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <a
-            href="/projects"
-            className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
-          >
-            <FolderKanban className="mb-3 text-blue-600" size={22} />
+          {[
+            {
+              title: "Projects",
+              description: "Manage projects and teams",
+              href: "/projects",
+              icon: FolderKanban,
+            },
+            {
+              title: "Environments",
+              description: "Manage deployment environments",
+              href: "/environments",
+              icon: Layers,
+            },
+            {
+              title: "Servers",
+              description: "Review infrastructure resources",
+              href: "/servers",
+              icon: Server,
+            },
+            {
+              title: "Applications",
+              description: "View sample application data",
+              href: "/applications",
+              icon: Boxes,
+            },
+          ].map((item) => {
+            const Icon = item.icon;
 
-            <p className="font-semibold">Projects</p>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Manage projects and teams
-            </p>
-
-            <ArrowUpRight
-              className="mt-3 text-slate-400 group-hover:text-blue-600"
-              size={17}
-            />
-          </a>
-
-          <a
-            href="/servers"
-            className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
-          >
-            <Server className="mb-3 text-blue-600" size={22} />
-
-            <p className="font-semibold">Servers</p>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Review infrastructure resources
-            </p>
-
-            <ArrowUpRight
-              className="mt-3 text-slate-400 group-hover:text-blue-600"
-              size={17}
-            />
-          </a>
-
-          <a
-            href="/applications"
-            className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
-          >
-            <Boxes className="mb-3 text-blue-600" size={22} />
-
-            <p className="font-semibold">Applications</p>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Check deployed applications
-            </p>
-
-            <ArrowUpRight
-              className="mt-3 text-slate-400 group-hover:text-blue-600"
-              size={17}
-            />
-          </a>
-
-          <a
-            href="/alerts"
-            className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
-          >
-            <Bell className="mb-3 text-blue-600" size={22} />
-
-            <p className="font-semibold">Alerts</p>
-
-            <p className="mt-1 text-xs text-slate-500">
-              Review infrastructure issues
-            </p>
-
-            <ArrowUpRight
-              className="mt-3 text-slate-400 group-hover:text-blue-600"
-              size={17}
-            />
-          </a>
+            return (
+              <a
+                key={item.title}
+                href={item.href}
+                className="group rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+              >
+                <Icon className="mb-3 text-blue-600" size={22} />
+                <p className="font-semibold">{item.title}</p>
+                <p className="mt-1 text-xs text-slate-500">
+                  {item.description}
+                </p>
+                <ArrowUpRight
+                  className="mt-3 text-slate-400 group-hover:text-blue-600"
+                  size={17}
+                />
+              </a>
+            );
+          })}
         </section>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
           <p>CloudOps Manager · Academic project</p>
-
           <p>
-            Projects and servers connected to API · Other data is prototype
+            Projects, environments and servers connected to API
           </p>
         </footer>
       </section>
