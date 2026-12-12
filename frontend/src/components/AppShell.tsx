@@ -1,7 +1,8 @@
 
 "use client";
 
-import { usePathname } from "next/navigation";
+import { useEffect, useState } from "react";
+import { usePathname, useRouter } from "next/navigation";
 import { ChevronRight, Search } from "lucide-react";
 import Sidebar from "./Sidebar";
 
@@ -23,10 +24,40 @@ export default function AppShell({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
+
   const isLoginPage = pathname === "/login";
+
+  const [authChecking, setAuthChecking] = useState(true);
+
+  useEffect(() => {
+    if (isLoginPage) {
+      setAuthChecking(false);
+      return;
+    }
+
+    const token = localStorage.getItem("accessToken");
+
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+
+    setAuthChecking(false);
+  }, [pathname, isLoginPage, router]);
 
   if (isLoginPage) {
     return <>{children}</>;
+  }
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[#f5f7fb]">
+        <p className="text-sm text-slate-500">
+          Checking authentication...
+        </p>
+      </div>
+    );
   }
 
   const pageTitle =
@@ -50,6 +81,7 @@ export default function AppShell({
                 {pageTitle}
               </span>
             </div>
+
             <h2 className="mt-1 text-lg font-bold tracking-tight text-slate-900">
               {pageTitle}
             </h2>

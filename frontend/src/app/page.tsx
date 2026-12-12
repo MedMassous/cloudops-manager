@@ -2,19 +2,18 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Activity,
   ArrowRight,
   ArrowUpRight,
-  Bell,
   Boxes,
   CheckCircle2,
   CircleAlert,
   Cloud,
   FolderKanban,
   Layers,
-  Plus,
   Server,
   ShieldCheck,
   XCircle,
@@ -144,6 +143,10 @@ function SectionHeader({
 }
 
 export default function Home() {
+  const router = useRouter();
+
+  const [authChecking, setAuthChecking] = useState(true);
+
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [servers, setServers] = useState<ServerRecord[]>([]);
 
@@ -155,6 +158,15 @@ export default function Home() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    const token = localStorage.getItem("accessToken");
+
+    if (!token) {
+      router.replace("/login");
+      return;
+    }
+
+    setAuthChecking(false);
+
     async function loadDashboard() {
       try {
         setLoading(true);
@@ -188,7 +200,17 @@ export default function Home() {
     }
 
     loadDashboard();
-  }, []);
+  }, [router]);
+
+  if (authChecking) {
+    return (
+      <div className="flex min-h-[60vh] items-center justify-center">
+        <p className="text-sm text-slate-500">
+          Checking authentication...
+        </p>
+      </div>
+    );
+  }
 
   const onlineCount = servers.filter(
     (server) => server.status === "ONLINE"

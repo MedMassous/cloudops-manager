@@ -89,8 +89,6 @@ function getEnvironmentStyle(type: string) {
 
 export default function EnvironmentsPage() {
   const [environments, setEnvironments] = useState<Environment[]>([]);
-
-      setError("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -114,7 +112,6 @@ export default function EnvironmentsPage() {
       ]);
 
       setError("");
-
       setEnvironments(environmentResult.data);
       setProjects(projectResult.data);
     } catch {

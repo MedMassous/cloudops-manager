@@ -133,8 +133,6 @@ function SummaryCard({
 
 export default function ServersPage() {
   const [servers, setServers] = useState<ServerRecord[]>([]);
-
-      setError("");
   const [environments, setEnvironments] = useState<Environment[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -167,7 +165,6 @@ export default function ServersPage() {
       ]);
 
       setError("");
-
       setServers(serverResult.data);
       setEnvironments(environmentResult.data);
     } catch {

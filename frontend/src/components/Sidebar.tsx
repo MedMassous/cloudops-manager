@@ -1,8 +1,9 @@
 
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   Activity,
   Bell,
@@ -14,11 +15,22 @@ import {
   Settings,
   ShieldCheck,
   Users,
+  Layers,
+  LogOut,
+  UserRound,
 } from "lucide-react";
+
+type User = {
+  id: string;
+  email: string;
+  fullName: string;
+  role: string;
+};
 
 const navigation = [
   { label: "Dashboard", icon: LayoutDashboard, href: "/" },
   { label: "Projects", icon: FolderKanban, href: "/projects" },
+  { label: "Environments", icon: Layers, href: "/environments" },
   { label: "Servers", icon: Server, href: "/servers" },
   { label: "Applications", icon: Boxes, href: "/applications" },
   { label: "Monitoring", icon: Activity, href: "/monitoring" },
@@ -29,6 +41,27 @@ const navigation = [
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const router = useRouter();
+  const [user, setUser] = useState<User | null>(null);
+
+  useEffect(() => {
+    const savedUser = localStorage.getItem("user");
+
+    if (savedUser) {
+      try {
+        setUser(JSON.parse(savedUser));
+      } catch {
+        localStorage.removeItem("user");
+      }
+    }
+  }, []);
+
+  function handleLogout() {
+    localStorage.removeItem("accessToken");
+    localStorage.removeItem("user");
+    router.replace("/login");
+    router.refresh();
+  }
 
   return (
     <aside className="z-20 flex w-full shrink-0 flex-col border-b border-slate-800 bg-[#101827] text-white md:sticky md:top-0 md:h-screen md:w-[260px] md:border-b-0 md:border-r">
@@ -83,7 +116,7 @@ export default function Sidebar() {
         </nav>
       </div>
 
-      <div className="mt-auto hidden p-4 md:block">
+      <div className="mt-auto hidden space-y-4 p-4 md:block">
         <div className="rounded-xl border border-slate-700/70 bg-slate-800/50 p-4">
           <div className="mb-3 flex items-center gap-2">
             <ShieldCheck size={18} className="text-emerald-400" />
@@ -97,7 +130,35 @@ export default function Sidebar() {
           </p>
         </div>
 
-        <p className="mt-5 px-2 text-[10px] text-slate-600">
+        {user && (
+          <div className="flex items-center gap-3 rounded-xl border border-slate-700 bg-slate-800/60 p-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-600/20 text-blue-400">
+              <UserRound size={20} />
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-semibold text-white">
+                {user.fullName}
+              </p>
+              <p className="truncate text-xs text-slate-400">
+                {user.email}
+              </p>
+              <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-blue-400">
+                {user.role}
+              </p>
+            </div>
+          </div>
+        )}
+
+        <button
+          onClick={handleLogout}
+          className="flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium text-slate-400 transition-all hover:bg-red-500/10 hover:text-red-400"
+        >
+          <LogOut size={18} strokeWidth={1.9} />
+          <span>Logout</span>
+        </button>
+
+        <p className="px-2 text-[10px] text-slate-600">
           CLOUDOPS MANAGER · 2026
         </p>
       </div>

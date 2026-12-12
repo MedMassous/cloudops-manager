@@ -16,7 +16,6 @@ import {
   Activity,
   CircleStop,
   AlertCircle,
-  Code2,
   Rocket,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
@@ -114,8 +113,6 @@ function StatusBadge({ status }: { status: string }) {
 
 export default function ApplicationsPage() {
   const [applications, setApplications] = useState<Application[]>([]);
-
-      setError("");
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
 
@@ -144,7 +141,6 @@ export default function ApplicationsPage() {
         ]);
 
       setError("");
-
       setApplications(applicationResult.data);
       setEnvironments(environmentResult.data);
       setServers(serverResult.data);
@@ -344,9 +340,7 @@ export default function ApplicationsPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-slate-500">
-                Running
-              </p>
+              <p className="text-sm font-medium text-slate-500">Running</p>
               <p className="mt-2 text-3xl font-bold text-slate-900">
                 {loading ? "—" : runningCount}
               </p>
@@ -363,9 +357,7 @@ export default function ApplicationsPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-slate-500">
-                Stopped
-              </p>
+              <p className="text-sm font-medium text-slate-500">Stopped</p>
               <p className="mt-2 text-3xl font-bold text-slate-900">
                 {loading ? "—" : stoppedCount}
               </p>
@@ -382,9 +374,7 @@ export default function ApplicationsPage() {
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-sm font-medium text-slate-500">
-                Failed
-              </p>
+              <p className="text-sm font-medium text-slate-500">Failed</p>
               <p className="mt-2 text-3xl font-bold text-slate-900">
                 {loading ? "—" : failedCount}
               </p>
@@ -403,9 +393,7 @@ export default function ApplicationsPage() {
       <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5">
           <div>
-            <h2 className="font-semibold text-slate-900">
-              All applications
-            </h2>
+            <h2 className="font-semibold text-slate-900">All applications</h2>
             <p className="mt-1 text-sm text-slate-500">
               {filteredApplications.length} applications found
             </p>
@@ -442,9 +430,7 @@ export default function ApplicationsPage() {
         {loading ? (
           <div className="py-20 text-center">
             <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
-            <p className="text-sm text-slate-500">
-              Loading applications...
-            </p>
+            <p className="text-sm text-slate-500">Loading applications...</p>
           </div>
         ) : filteredApplications.length === 0 ? (
           <div className="px-5 py-20 text-center">
