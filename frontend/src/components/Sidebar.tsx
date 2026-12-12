@@ -35,7 +35,7 @@ const navigation = [
   { label: "Applications", icon: Boxes, href: "/applications" },
   { label: "Monitoring", icon: Activity, href: "/monitoring" },
   { label: "Alerts", icon: Bell, href: "/alerts" },
-  { label: "Users", icon: Users, href: "/users" },
+  { label: "Users", icon: Users, href: "/users", adminOnly: true },
   { label: "Settings", icon: Settings, href: "/settings" },
 ];
 
@@ -63,6 +63,10 @@ export default function Sidebar() {
     router.refresh();
   }
 
+  const visibleNavigation = navigation.filter(
+    (item) => !item.adminOnly || user?.role === "ADMIN"
+  );
+
   return (
     <aside className="z-20 flex w-full shrink-0 flex-col border-b border-slate-800 bg-[#101827] text-white md:sticky md:top-0 md:h-screen md:w-[260px] md:border-b-0 md:border-r">
       <div className="flex items-center gap-3 px-5 py-5 md:px-6 md:py-7">
@@ -86,7 +90,7 @@ export default function Sidebar() {
         </p>
 
         <nav className="flex gap-1 overflow-x-auto pb-3 md:flex-col md:overflow-visible md:pb-0">
-          {navigation.map((item) => {
+          {visibleNavigation.map((item) => {
             const Icon = item.icon;
             const isActive =
               item.href === "/"
@@ -107,6 +111,7 @@ export default function Sidebar() {
               >
                 <Icon size={18} strokeWidth={1.9} />
                 <span>{item.label}</span>
+
                 {item.label === "Alerts" && (
                   <span className="ml-auto hidden h-1.5 w-1.5 rounded-full bg-orange-400 md:block" />
                 )}
@@ -124,6 +129,7 @@ export default function Sidebar() {
               Infrastructure
             </span>
           </div>
+
           <p className="text-xs leading-5 text-slate-400">
             Manage your cloud resources, monitor performance and track alerts
             from one workspace.
@@ -140,9 +146,11 @@ export default function Sidebar() {
               <p className="truncate text-sm font-semibold text-white">
                 {user.fullName}
               </p>
+
               <p className="truncate text-xs text-slate-400">
                 {user.email}
               </p>
+
               <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide text-blue-400">
                 {user.role}
               </p>

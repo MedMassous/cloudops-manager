@@ -37,10 +37,25 @@ export default function AppShell({
     }
 
     const token = localStorage.getItem("accessToken");
+    const savedUser = localStorage.getItem("user");
 
     if (!token) {
       router.replace("/login");
       return;
+    }
+
+    if (pathname === "/users") {
+      try {
+        const user = savedUser ? JSON.parse(savedUser) : null;
+
+        if (user?.role !== "ADMIN") {
+          router.replace("/");
+          return;
+        }
+      } catch {
+        router.replace("/login");
+        return;
+      }
     }
 
     setAuthChecking(false);
