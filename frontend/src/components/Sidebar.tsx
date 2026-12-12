@@ -1,4 +1,8 @@
 
+"use client";
+
+import Link from "next/link";
+import { usePathname } from "next/navigation";
 import {
   Activity,
   Bell,
@@ -24,44 +28,77 @@ const navigation = [
 ];
 
 export default function Sidebar() {
+  const pathname = usePathname();
+
   return (
-    <aside className="w-full shrink-0 bg-slate-950 p-5 text-white md:sticky md:top-0 md:h-screen md:w-64">
-      <div className="mb-8 flex items-center gap-3">
-        <div className="rounded-lg bg-blue-600 p-2">
-          <Cloud size={24} />
+    <aside className="z-20 flex w-full shrink-0 flex-col border-b border-slate-800 bg-[#101827] text-white md:sticky md:top-0 md:h-screen md:w-[260px] md:border-b-0 md:border-r">
+      <div className="flex items-center gap-3 px-5 py-5 md:px-6 md:py-7">
+        <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-600 shadow-lg shadow-blue-900/30">
+          <Cloud size={22} strokeWidth={2.2} />
         </div>
+
         <div>
-          <h1 className="text-lg font-bold">CloudOps Manager</h1>
-          <p className="text-xs text-slate-400">Infrastructure platform</p>
+          <h1 className="text-[15px] font-bold tracking-tight">
+            CloudOps Manager
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-400">
+            Infrastructure platform
+          </p>
         </div>
       </div>
 
-      <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-        Workspace
-      </p>
+      <div className="px-4 pb-3">
+        <p className="mb-3 hidden px-3 text-[10px] font-bold uppercase tracking-[0.16em] text-slate-500 md:block">
+          Workspace
+        </p>
 
-      <nav className="space-y-1">
-        {navigation.map((item) => {
-          const Icon = item.icon;
+        <nav className="flex gap-1 overflow-x-auto pb-3 md:flex-col md:overflow-visible md:pb-0">
+          {navigation.map((item) => {
+            const Icon = item.icon;
+            const isActive =
+              item.href === "/"
+                ? pathname === "/"
+                : pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
 
-          return (
-            <a
-              key={item.label}
-              href={item.href}
-              className="flex items-center gap-3 rounded-lg px-3 py-3 text-sm text-slate-300 transition hover:bg-slate-800 hover:text-white"
-            >
-              <Icon size={18} />
-              {item.label}
-            </a>
-          );
-        })}
-      </nav>
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                aria-current={isActive ? "page" : undefined}
+                className={`flex shrink-0 items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-all ${
+                  isActive
+                    ? "bg-blue-600 text-white shadow-md shadow-blue-950/30"
+                    : "text-slate-400 hover:bg-slate-800 hover:text-white"
+                }`}
+              >
+                <Icon size={18} strokeWidth={1.9} />
+                <span>{item.label}</span>
+                {item.label === "Alerts" && (
+                  <span className="ml-auto hidden h-1.5 w-1.5 rounded-full bg-orange-400 md:block" />
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
 
-      <div className="mt-8 rounded-xl border border-slate-800 p-4">
-        <ShieldCheck className="mb-2 text-emerald-400" size={22} />
-        <p className="text-sm font-medium">Infrastructure health</p>
-        <p className="mt-1 text-xs text-slate-400">
-          Monitoring dashboard preview
+      <div className="mt-auto hidden p-4 md:block">
+        <div className="rounded-xl border border-slate-700/70 bg-slate-800/50 p-4">
+          <div className="mb-3 flex items-center gap-2">
+            <ShieldCheck size={18} className="text-emerald-400" />
+            <span className="text-xs font-semibold text-slate-200">
+              Infrastructure
+            </span>
+          </div>
+          <p className="text-xs leading-5 text-slate-400">
+            Manage your cloud resources, monitor performance and track alerts
+            from one workspace.
+          </p>
+        </div>
+
+        <p className="mt-5 px-2 text-[10px] text-slate-600">
+          CLOUDOPS MANAGER · 2026
         </p>
       </div>
     </aside>
