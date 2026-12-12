@@ -33,6 +33,17 @@ enum MetricSource {
   SIMULATED
 }
 
+enum AlertSeverity {
+  CRITICAL
+  WARNING
+  INFO
+}
+
+enum AlertStatus {
+  ACTIVE
+  RESOLVED
+}
+
 model Role {
   id    String   @id @default(uuid()) @db.Uuid
   name  RoleName @unique
@@ -100,6 +111,7 @@ model Server {
   environment     Environment       @relation(fields: [environmentId], references: [id], onDelete: Cascade)
   applications    Application[]
   metrics         Metric[]
+  alerts          Alert[]
 
   @@unique([environmentId, name])
   @@index([environmentId])
@@ -140,4 +152,22 @@ model Metric {
 
   @@index([serverId, recordedAt])
   @@map("metrics")
+}
+
+model Alert {
+  id         String        @id @default(uuid()) @db.Uuid
+  serverId   String        @map("server_id") @db.Uuid
+  title      String
+  message    String?
+  severity   AlertSeverity
+  status     AlertStatus   @default(ACTIVE)
+  createdAt  DateTime      @default(now()) @map("created_at")
+  resolvedAt DateTime?     @map("resolved_at")
+
+  server Server @relation(fields: [serverId], references: [id], onDelete: Cascade)
+
+  @@index([serverId])
+  @@index([status])
+  @@index([severity])
+  @@map("alerts")
 }

@@ -11,6 +11,7 @@ import { EnvironmentsModule } from './environments/environments.module';
 import { ServersModule } from './servers/servers.module';
 import { ApplicationsModule } from './applications/applications.module';
 import { MetricsModule } from './metrics/metrics.module';
+import { AlertsModule } from './alerts/alerts.module';
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -22,6 +23,7 @@ import { MetricsModule } from './metrics/metrics.module';
     ServersModule,
     ApplicationsModule,
     MetricsModule,
+    AlertsModule,
   ],
   controllers: [AppController],
   providers: [AppService],
