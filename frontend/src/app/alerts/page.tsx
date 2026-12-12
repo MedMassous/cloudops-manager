@@ -1,7 +1,7 @@
 
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bell,
   Plus,
@@ -14,6 +14,7 @@ import {
   ShieldAlert,
   Clock3,
   Server as ServerIcon,
+  Pencil,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 
@@ -42,10 +43,13 @@ interface ApiResponse<T> {
   };
 }
 
+type Severity = Alert["severity"];
+type Role = "ADMIN" | "DEVOPS" | "VIEWER";
+
 const inputClass =
   "w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
 
-function SeverityBadge({ severity }: { severity: Alert["severity"] }) {
+function SeverityBadge({ severity }: { severity: Severity }) {
   const styles = {
     CRITICAL: "bg-red-50 text-red-700 ring-red-600/20",
     WARNING: "bg-amber-50 text-amber-700 ring-amber-600/20",
@@ -53,7 +57,9 @@ function SeverityBadge({ severity }: { severity: Alert["severity"] }) {
   };
 
   return (
-    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${styles[severity]}`}>
+    <span
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${styles[severity]}`}
+    >
       {severity}
     </span>
   );
@@ -68,7 +74,11 @@ function StatusBadge({ status }: { status: Alert["status"] }) {
           : "bg-green-50 text-green-700"
       }`}
     >
-      <span className={`h-1.5 w-1.5 rounded-full ${status === "ACTIVE" ? "bg-orange-500" : "bg-green-500"}`} />
+      <span
+        className={`h-1.5 w-1.5 rounded-full ${
+          status === "ACTIVE" ? "bg-orange-500" : "bg-green-500"
+        }`}
+      />
       {status}
     </span>
   );
@@ -92,7 +102,9 @@ function SummaryCard({
       <div className="flex items-start justify-between">
         <div>
           <p className="text-sm font-medium text-gray-500">{label}</p>
-          <p className="mt-2 text-3xl font-bold tracking-tight text-gray-900">{value}</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-gray-900">
+            {value}
+          </p>
           <p className="mt-1 text-xs text-gray-500">{description}</p>
         </div>
         <div className={`rounded-xl p-3 ${iconStyle}`}>
@@ -106,11 +118,17 @@ function SummaryCard({
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
+
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [actionId, setActionId] = useState("");
+
+  const [error, setError] = useState("");
   const [showForm, setShowForm] = useState(false);
+  const [editingAlert, setEditingAlert] = useState<Alert | null>(null);
+
+  const [role, setRole] = useState<Role | null>(null);
 
   const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("ALL");
@@ -118,30 +136,45 @@ export default function AlertsPage() {
 
   const [title, setTitle] = useState("");
   const [message, setMessage] = useState("");
-  const [severity, setSeverity] = useState<Alert["severity"]>("WARNING");
+  const [severity, setSeverity] = useState<Severity>("WARNING");
   const [serverId, setServerId] = useState("");
 
-  async function loadData() {
+  const canManage = role === "ADMIN" || role === "DEVOPS";
+  const canDelete = role === "ADMIN";
+
+  const loadData = useCallback(async () => {
     try {
       const [alertsResponse, serversResponse] = await Promise.all([
         apiRequest<ApiResponse<Alert[]>>("/api/alerts?limit=100"),
         apiRequest<ApiResponse<Server[]>>("/api/servers?limit=100"),
       ]);
 
+      setAlerts(alertsResponse.data ?? []);
+      setServers(serversResponse.data ?? []);
       setError("");
-      setAlerts(alertsResponse.data);
-      setServers(serversResponse.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to load alerts.");
+      setError(
+        err instanceof Error ? err.message : "Failed to load alerts."
+      );
     } finally {
       setLoading(false);
       setRefreshing(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    loadData();
-  }, []);
+    try {
+      const savedUser = localStorage.getItem("user");
+      if (savedUser) {
+        const user = JSON.parse(savedUser);
+        setRole(user.role ?? null);
+      }
+    } catch {
+      setRole(null);
+    }
+
+    void loadData();
+  }, [loadData]);
 
   const filteredAlerts = useMemo(() => {
     const query = search.toLowerCase().trim();
@@ -163,13 +196,47 @@ export default function AlertsPage() {
     });
   }, [alerts, search, severityFilter, statusFilter]);
 
-  const activeCount = alerts.filter((a) => a.status === "ACTIVE").length;
-  const criticalCount = alerts.filter(
-    (a) => a.severity === "CRITICAL" && a.status === "ACTIVE"
+  const activeCount = alerts.filter(
+    (alert) => alert.status === "ACTIVE"
   ).length;
-  const resolvedCount = alerts.filter((a) => a.status === "RESOLVED").length;
 
-  async function createAlert(event: React.FormEvent<HTMLFormElement>) {
+  const criticalCount = alerts.filter(
+    (alert) =>
+      alert.severity === "CRITICAL" && alert.status === "ACTIVE"
+  ).length;
+
+  const resolvedCount = alerts.filter(
+    (alert) => alert.status === "RESOLVED"
+  ).length;
+
+  function openCreateForm() {
+    setEditingAlert(null);
+    setTitle("");
+    setMessage("");
+    setSeverity("WARNING");
+    setServerId("");
+    setError("");
+    setShowForm(true);
+  }
+
+  function openEditForm(alert: Alert) {
+    setEditingAlert(alert);
+    setTitle(alert.title);
+    setMessage(alert.message ?? "");
+    setSeverity(alert.severity);
+    setServerId(alert.server?.id ?? "");
+    setError("");
+    setShowForm(true);
+  }
+
+  function closeForm() {
+    if (saving) return;
+    setShowForm(false);
+    setEditingAlert(null);
+    setError("");
+  }
+
+  async function saveAlert(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     if (!serverId) {
@@ -177,23 +244,51 @@ export default function AlertsPage() {
       return;
     }
 
+    const payload = {
+      title: title.trim(),
+      message: message.trim(),
+      severity,
+      serverId,
+    };
+
+    if (payload.title.length < 2 || payload.title.length > 150) {
+      setError("Title must contain between 2 and 150 characters.");
+      return;
+    }
+
+    if (payload.message.length > 500) {
+      setError("Message cannot exceed 500 characters.");
+      return;
+    }
+
     try {
       setSaving(true);
       setError("");
 
-      await apiRequest<Alert>("/api/alerts", {
-        method: "POST",
-        body: JSON.stringify({ title, message, severity, serverId }),
-      });
+      if (editingAlert) {
+        await apiRequest<Alert>(`/api/alerts/${editingAlert.id}`, {
+          method: "PATCH",
+          body: JSON.stringify(payload),
+        });
+      } else {
+        await apiRequest<Alert>("/api/alerts", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+      }
 
+      setShowForm(false);
+      setEditingAlert(null);
       setTitle("");
       setMessage("");
       setSeverity("WARNING");
       setServerId("");
-      setShowForm(false);
+
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create alert.");
+      setError(
+        err instanceof Error ? err.message : "Failed to save alert."
+      );
     } finally {
       setSaving(false);
     }
@@ -201,68 +296,90 @@ export default function AlertsPage() {
 
   async function resolveAlert(id: string) {
     try {
+      setActionId(id);
       setError("");
+
       await apiRequest<Alert>(`/api/alerts/${id}/resolve`, {
         method: "PATCH",
       });
+
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to resolve alert.");
+      setError(
+        err instanceof Error ? err.message : "Failed to resolve alert."
+      );
+    } finally {
+      setActionId("");
     }
   }
 
   async function deleteAlert(id: string) {
-    if (!window.confirm("Are you sure you want to delete this alert?")) return;
+    if (!window.confirm("Are you sure you want to delete this alert?")) {
+      return;
+    }
 
     try {
+      setActionId(id);
       setError("");
-      await apiRequest<void>(`/api/alerts/${id}`, { method: "DELETE" });
+
+      await apiRequest<void>(`/api/alerts/${id}`, {
+        method: "DELETE",
+      });
+
       await loadData();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to delete alert.");
+      setError(
+        err instanceof Error ? err.message : "Failed to delete alert."
+      );
+    } finally {
+      setActionId("");
     }
+  }
+
+  async function refreshData() {
+    setRefreshing(true);
+    await loadData();
   }
 
   return (
     <div className="space-y-7 pb-8 text-gray-900">
-      {/* Page header */}
+      {/* Header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
-              <Bell className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-gray-900">
-                Alerts
-              </h1>
-              <p className="mt-0.5 text-sm text-gray-500">
-                Monitor and manage infrastructure incidents.
-              </p>
-            </div>
+        <div className="flex items-center gap-3">
+          <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
+            <Bell className="h-5 w-5" />
+          </div>
+          <div>
+            <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+              Alerts
+            </h1>
+            <p className="mt-0.5 text-sm text-gray-500">
+              Monitor and manage infrastructure incidents.
+            </p>
           </div>
         </div>
 
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => {
-              setRefreshing(true);
-              void loadData();
-            }}
-            disabled={refreshing}
+            onClick={refreshData}
+            disabled={refreshing || loading}
             className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:opacity-50"
           >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            <RefreshCw
+              className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`}
+            />
             Refresh
           </button>
 
-          <button
-            onClick={() => setShowForm(true)}
-            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
-          >
-            <Plus className="h-4 w-4" />
-            Create alert
-          </button>
+          {canManage && (
+            <button
+              onClick={openCreateForm}
+              className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+            >
+              <Plus className="h-4 w-4" />
+              Create alert
+            </button>
+          )}
         </div>
       </div>
 
@@ -271,13 +388,16 @@ export default function AlertsPage() {
         <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
           <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
           <p className="flex-1">{error}</p>
-          <button onClick={() => setError("")} className="rounded p-1 hover:bg-red-100">
+          <button
+            onClick={() => setError("")}
+            className="rounded p-1 hover:bg-red-100"
+          >
             <X className="h-4 w-4" />
           </button>
         </div>
       )}
 
-      {/* Summary cards */}
+      {/* Summary */}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <SummaryCard
           label="Total alerts"
@@ -309,24 +429,30 @@ export default function AlertsPage() {
         />
       </div>
 
-      {/* Alert creation modal */}
+      {/* Create / Edit modal */}
       {showForm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4 backdrop-blur-sm">
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-gray-950/50 p-4 backdrop-blur-sm">
           <form
-            onSubmit={createAlert}
-            className="w-full max-w-xl space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl"
+            onSubmit={saveAlert}
+            className="my-auto w-full max-w-xl space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl"
           >
             <div className="flex items-start justify-between">
               <div>
-                <h2 className="text-lg font-bold text-gray-900">Create new alert</h2>
+                <h2 className="text-lg font-bold text-gray-900">
+                  {editingAlert ? "Edit alert" : "Create new alert"}
+                </h2>
                 <p className="mt-1 text-sm text-gray-500">
-                  Report an infrastructure incident.
+                  {editingAlert
+                    ? "Update the incident details."
+                    : "Report an infrastructure incident."}
                 </p>
               </div>
+
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
-                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+                onClick={closeForm}
+                disabled={saving}
+                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700 disabled:opacity-50"
               >
                 <X className="h-5 w-5" />
               </button>
@@ -346,6 +472,9 @@ export default function AlertsPage() {
                   placeholder="High CPU usage"
                   className={inputClass}
                 />
+                <p className="mt-1 text-right text-xs text-gray-400">
+                  {title.length}/150
+                </p>
               </div>
 
               <div>
@@ -365,6 +494,7 @@ export default function AlertsPage() {
                     </option>
                   ))}
                 </select>
+
                 {servers.length === 0 && (
                   <p className="mt-1.5 text-xs text-amber-600">
                     No servers available. Add a server first.
@@ -378,7 +508,9 @@ export default function AlertsPage() {
                 </label>
                 <select
                   value={severity}
-                  onChange={(e) => setSeverity(e.target.value as Alert["severity"])}
+                  onChange={(e) =>
+                    setSeverity(e.target.value as Severity)
+                  }
                   className={inputClass}
                 >
                   <option value="CRITICAL">Critical</option>
@@ -389,7 +521,10 @@ export default function AlertsPage() {
 
               <div>
                 <label className="mb-1.5 block text-sm font-medium text-gray-700">
-                  Message <span className="font-normal text-gray-400">(optional)</span>
+                  Message{" "}
+                  <span className="font-normal text-gray-400">
+                    (optional)
+                  </span>
                 </label>
                 <textarea
                   value={message}
@@ -399,14 +534,18 @@ export default function AlertsPage() {
                   placeholder="Describe the incident..."
                   className={inputClass}
                 />
+                <p className="mt-1 text-right text-xs text-gray-400">
+                  {message.length}/500
+                </p>
               </div>
             </div>
 
             <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
               <button
                 type="button"
-                onClick={() => setShowForm(false)}
-                className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+                onClick={closeForm}
+                disabled={saving}
+                className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
               >
                 Cancel
               </button>
@@ -415,7 +554,11 @@ export default function AlertsPage() {
                 disabled={saving || servers.length === 0}
                 className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {saving ? "Creating..." : "Create alert"}
+                {saving
+                  ? "Saving..."
+                  : editingAlert
+                    ? "Save changes"
+                    : "Create alert"}
               </button>
             </div>
           </form>
@@ -470,7 +613,8 @@ export default function AlertsPage() {
             </p>
           </div>
           <span className="text-sm font-medium text-gray-500">
-            {filteredAlerts.length} result{filteredAlerts.length !== 1 ? "s" : ""}
+            {filteredAlerts.length} result
+            {filteredAlerts.length !== 1 ? "s" : ""}
           </span>
         </div>
 
@@ -484,10 +628,23 @@ export default function AlertsPage() {
             <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-400">
               <Bell className="h-7 w-7" />
             </div>
-            <h3 className="font-semibold text-gray-900">No alerts found</h3>
+            <h3 className="font-semibold text-gray-900">
+              No alerts found
+            </h3>
             <p className="mt-1 text-sm text-gray-500">
-              Try changing your filters or create a new alert.
+              {search || severityFilter !== "ALL" || statusFilter !== "ALL"
+                ? "Try changing your filters."
+                : "No incidents have been recorded yet."}
             </p>
+            {canManage && (
+              <button
+                onClick={openCreateForm}
+                className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
+              >
+                <Plus className="h-4 w-4" />
+                Create alert
+              </button>
+            )}
           </div>
         ) : (
           <div className="overflow-x-auto">
@@ -499,13 +656,18 @@ export default function AlertsPage() {
                   <th className="px-5 py-3.5 font-semibold">Severity</th>
                   <th className="px-5 py-3.5 font-semibold">Status</th>
                   <th className="px-5 py-3.5 font-semibold">Created</th>
-                  <th className="px-5 py-3.5 text-right font-semibold">Actions</th>
+                  <th className="px-5 py-3.5 text-right font-semibold">
+                    Actions
+                  </th>
                 </tr>
               </thead>
 
               <tbody className="divide-y divide-gray-100">
                 {filteredAlerts.map((alert) => (
-                  <tr key={alert.id} className="transition hover:bg-gray-50/80">
+                  <tr
+                    key={alert.id}
+                    className="transition hover:bg-gray-50/80"
+                  >
                     <td className="min-w-64 px-5 py-4">
                       <div className="flex items-start gap-3">
                         <div
@@ -520,7 +682,9 @@ export default function AlertsPage() {
                           <AlertTriangle className="h-4 w-4" />
                         </div>
                         <div>
-                          <p className="font-semibold text-gray-900">{alert.title}</p>
+                          <p className="font-semibold text-gray-900">
+                            {alert.title}
+                          </p>
                           {alert.message && (
                             <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500">
                               {alert.message}
@@ -554,22 +718,50 @@ export default function AlertsPage() {
 
                     <td className="whitespace-nowrap px-5 py-4">
                       <div className="flex items-center justify-end gap-1">
-                        {alert.status === "ACTIVE" && (
+                        {canManage && (
+                          <>
+                            <button
+                              onClick={() => openEditForm(alert)}
+                              title="Edit alert"
+                              disabled={!!actionId}
+                              className="rounded-lg p-2 text-blue-600 transition hover:bg-blue-50 disabled:opacity-50"
+                            >
+                              <Pencil className="h-4 w-4" />
+                            </button>
+
+                            {alert.status === "ACTIVE" && (
+                              <button
+                                onClick={() => resolveAlert(alert.id)}
+                                title="Resolve alert"
+                                disabled={!!actionId}
+                                className="rounded-lg p-2 text-green-600 transition hover:bg-green-50 disabled:opacity-50"
+                              >
+                                {actionId === alert.id ? (
+                                  <RefreshCw className="h-4 w-4 animate-spin" />
+                                ) : (
+                                  <CheckCircle className="h-4 w-4" />
+                                )}
+                              </button>
+                            )}
+                          </>
+                        )}
+
+                        {canDelete && (
                           <button
-                            onClick={() => resolveAlert(alert.id)}
-                            title="Resolve alert"
-                            className="rounded-lg p-2 text-green-600 transition hover:bg-green-50"
+                            onClick={() => deleteAlert(alert.id)}
+                            title="Delete alert"
+                            disabled={!!actionId}
+                            className="rounded-lg p-2 text-red-500 transition hover:bg-red-50 disabled:opacity-50"
                           >
-                            <CheckCircle className="h-4 w-4" />
+                            <Trash2 className="h-4 w-4" />
                           </button>
                         )}
-                        <button
-                          onClick={() => deleteAlert(alert.id)}
-                          title="Delete alert"
-                          className="rounded-lg p-2 text-red-500 transition hover:bg-red-50"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+
+                        {!canManage && !canDelete && (
+                          <span className="text-xs text-gray-400">
+                            Read only
+                          </span>
+                        )}
                       </div>
                     </td>
                   </tr>
