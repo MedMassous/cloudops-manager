@@ -10,6 +10,10 @@ import {
   Trash2,
   AlertTriangle,
   X,
+  Search,
+  ShieldAlert,
+  Clock3,
+  Server as ServerIcon,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
 
@@ -39,19 +43,76 @@ interface ApiResponse<T> {
 }
 
 const inputClass =
-  "w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-500 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:placeholder:text-gray-400";
+  "w-full rounded-xl border border-gray-200 bg-white px-3.5 py-2.5 text-sm text-gray-900 outline-none transition placeholder:text-gray-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
 
-const selectClass =
-  "rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 outline-none focus:border-blue-500 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100";
+function SeverityBadge({ severity }: { severity: Alert["severity"] }) {
+  const styles = {
+    CRITICAL: "bg-red-50 text-red-700 ring-red-600/20",
+    WARNING: "bg-amber-50 text-amber-700 ring-amber-600/20",
+    INFO: "bg-blue-50 text-blue-700 ring-blue-600/20",
+  };
+
+  return (
+    <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${styles[severity]}`}>
+      {severity}
+    </span>
+  );
+}
+
+function StatusBadge({ status }: { status: Alert["status"] }) {
+  return (
+    <span
+      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${
+        status === "ACTIVE"
+          ? "bg-orange-50 text-orange-700"
+          : "bg-green-50 text-green-700"
+      }`}
+    >
+      <span className={`h-1.5 w-1.5 rounded-full ${status === "ACTIVE" ? "bg-orange-500" : "bg-green-500"}`} />
+      {status}
+    </span>
+  );
+}
+
+function SummaryCard({
+  label,
+  value,
+  description,
+  icon: Icon,
+  iconStyle,
+}: {
+  label: string;
+  value: number;
+  description: string;
+  icon: React.ElementType;
+  iconStyle: string;
+}) {
+  return (
+    <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
+      <div className="flex items-start justify-between">
+        <div>
+          <p className="text-sm font-medium text-gray-500">{label}</p>
+          <p className="mt-2 text-3xl font-bold tracking-tight text-gray-900">{value}</p>
+          <p className="mt-1 text-xs text-gray-500">{description}</p>
+        </div>
+        <div className={`rounded-xl p-3 ${iconStyle}`}>
+          <Icon className="h-5 w-5" />
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export default function AlertsPage() {
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const [servers, setServers] = useState<Server[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [showForm, setShowForm] = useState(false);
 
+  const [search, setSearch] = useState("");
   const [severityFilter, setSeverityFilter] = useState("ALL");
   const [statusFilter, setStatusFilter] = useState("ALL");
 
@@ -62,18 +123,19 @@ export default function AlertsPage() {
 
   async function loadData() {
     try {
-      setError("");
       const [alertsResponse, serversResponse] = await Promise.all([
         apiRequest<ApiResponse<Alert[]>>("/api/alerts?limit=100"),
         apiRequest<ApiResponse<Server[]>>("/api/servers?limit=100"),
       ]);
 
+      setError("");
       setAlerts(alertsResponse.data);
       setServers(serversResponse.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load alerts.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -81,23 +143,35 @@ export default function AlertsPage() {
     loadData();
   }, []);
 
-  const filteredAlerts = useMemo(
-    () =>
-      alerts.filter(
-        (alert) =>
-          (severityFilter === "ALL" || alert.severity === severityFilter) &&
-          (statusFilter === "ALL" || alert.status === statusFilter)
-      ),
-    [alerts, severityFilter, statusFilter]
-  );
+  const filteredAlerts = useMemo(() => {
+    const query = search.toLowerCase().trim();
+
+    return alerts.filter((alert) => {
+      const matchesSearch =
+        !query ||
+        alert.title.toLowerCase().includes(query) ||
+        (alert.message ?? "").toLowerCase().includes(query) ||
+        (alert.server?.name ?? "").toLowerCase().includes(query);
+
+      const matchesSeverity =
+        severityFilter === "ALL" || alert.severity === severityFilter;
+
+      const matchesStatus =
+        statusFilter === "ALL" || alert.status === statusFilter;
+
+      return matchesSearch && matchesSeverity && matchesStatus;
+    });
+  }, [alerts, search, severityFilter, statusFilter]);
 
   const activeCount = alerts.filter((a) => a.status === "ACTIVE").length;
   const criticalCount = alerts.filter(
     (a) => a.severity === "CRITICAL" && a.status === "ACTIVE"
   ).length;
+  const resolvedCount = alerts.filter((a) => a.status === "RESOLVED").length;
 
   async function createAlert(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+
     if (!serverId) {
       setError("Please select a server.");
       return;
@@ -149,238 +223,342 @@ export default function AlertsPage() {
     }
   }
 
-  function severityStyle(value: Alert["severity"]) {
-    switch (value) {
-      case "CRITICAL":
-        return "bg-red-100 text-red-800 dark:bg-red-950 dark:text-red-300";
-      case "WARNING":
-        return "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-300";
-      default:
-        return "bg-blue-100 text-blue-800 dark:bg-blue-950 dark:text-blue-300";
-    }
-  }
-
-  function statusStyle(value: Alert["status"]) {
-    return value === "ACTIVE"
-      ? "bg-orange-100 text-orange-800 dark:bg-orange-950 dark:text-orange-300"
-      : "bg-green-100 text-green-800 dark:bg-green-950 dark:text-green-300";
-  }
-
   return (
-    <div className="space-y-6 text-gray-900 dark:text-gray-100">
+    <div className="space-y-7 pb-8 text-gray-900">
+      {/* Page header */}
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="flex items-center gap-2">
-            <Bell className="h-6 w-6" />
-            <h1 className="text-2xl font-semibold">Alerts</h1>
+            <div className="rounded-xl bg-blue-50 p-2.5 text-blue-600">
+              <Bell className="h-5 w-5" />
+            </div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+                Alerts
+              </h1>
+              <p className="mt-0.5 text-sm text-gray-500">
+                Monitor and manage infrastructure incidents.
+              </p>
+            </div>
           </div>
-          <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-            Review and manage infrastructure incidents and warnings.
-          </p>
         </div>
 
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
-            onClick={loadData}
-            className="flex items-center gap-2 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-gray-800 hover:bg-gray-100 dark:border-gray-600 dark:bg-gray-800 dark:text-gray-100 dark:hover:bg-gray-700"
+            onClick={() => {
+              setRefreshing(true);
+              void loadData();
+            }}
+            disabled={refreshing}
+            className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-4 py-2.5 text-sm font-medium text-gray-700 shadow-sm transition hover:bg-gray-50 disabled:opacity-50"
           >
-            <RefreshCw className="h-4 w-4" />
+            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
             Refresh
           </button>
+
           <button
-            onClick={() => setShowForm(!showForm)}
-            className="flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700"
+            onClick={() => setShowForm(true)}
+            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
           >
-            {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
-            {showForm ? "Cancel" : "Create alert"}
+            <Plus className="h-4 w-4" />
+            Create alert
           </button>
         </div>
       </div>
 
+      {/* Error */}
       {error && (
-        <div className="rounded-lg border border-red-300 bg-red-50 p-3 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          {error}
+        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-700">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <p className="flex-1">{error}</p>
+          <button onClick={() => setError("")} className="rounded p-1 hover:bg-red-100">
+            <X className="h-4 w-4" />
+          </button>
         </div>
       )}
 
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-        {[
-          { label: "Total alerts", value: alerts.length },
-          { label: "Active alerts", value: activeCount },
-          { label: "Active critical alerts", value: criticalCount },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-900"
-          >
-            <p className="text-sm font-medium text-gray-600 dark:text-gray-400">
-              {item.label}
-            </p>
-            <p className="mt-2 text-3xl font-semibold text-gray-900 dark:text-white">
-              {item.value}
-            </p>
-          </div>
-        ))}
+      {/* Summary cards */}
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <SummaryCard
+          label="Total alerts"
+          value={alerts.length}
+          description="All recorded alerts"
+          icon={Bell}
+          iconStyle="bg-blue-50 text-blue-600"
+        />
+        <SummaryCard
+          label="Active alerts"
+          value={activeCount}
+          description="Awaiting resolution"
+          icon={AlertTriangle}
+          iconStyle="bg-orange-50 text-orange-600"
+        />
+        <SummaryCard
+          label="Critical alerts"
+          value={criticalCount}
+          description="Active critical incidents"
+          icon={ShieldAlert}
+          iconStyle="bg-red-50 text-red-600"
+        />
+        <SummaryCard
+          label="Resolved alerts"
+          value={resolvedCount}
+          description="Successfully resolved"
+          icon={CheckCircle}
+          iconStyle="bg-green-50 text-green-600"
+        />
       </div>
 
+      {/* Alert creation modal */}
       {showForm && (
-        <form
-          onSubmit={createAlert}
-          className="space-y-4 rounded-xl border border-gray-200 bg-white p-5 dark:border-gray-700 dark:bg-gray-900"
-        >
-          <h2 className="font-semibold">Create new alert</h2>
-
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-sm font-medium">Alert title</label>
-              <input
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-                minLength={2}
-                maxLength={150}
-                placeholder="High CPU usage"
-                className={inputClass}
-              />
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium">Server</label>
-              <select
-                value={serverId}
-                onChange={(e) => setServerId(e.target.value)}
-                required
-                className={inputClass}
-              >
-                <option value="">Select a server</option>
-                {servers.map((server) => (
-                  <option key={server.id} value={server.id}>{server.name}</option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium">Severity</label>
-              <select
-                value={severity}
-                onChange={(e) => setSeverity(e.target.value as Alert["severity"])}
-                className={inputClass}
-              >
-                <option value="CRITICAL">Critical</option>
-                <option value="WARNING">Warning</option>
-                <option value="INFO">Info</option>
-              </select>
-            </div>
-
-            <div>
-              <label className="mb-1 block text-sm font-medium">Message</label>
-              <input
-                value={message}
-                onChange={(e) => setMessage(e.target.value)}
-                maxLength={500}
-                placeholder="Describe the incident..."
-                className={inputClass}
-              />
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={saving || servers.length === 0}
-            className="rounded-lg bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700 disabled:opacity-50"
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-gray-950/50 p-4 backdrop-blur-sm">
+          <form
+            onSubmit={createAlert}
+            className="w-full max-w-xl space-y-5 rounded-2xl border border-gray-200 bg-white p-6 shadow-2xl"
           >
-            {saving ? "Creating..." : "Create alert"}
-          </button>
-        </form>
+            <div className="flex items-start justify-between">
+              <div>
+                <h2 className="text-lg font-bold text-gray-900">Create new alert</h2>
+                <p className="mt-1 text-sm text-gray-500">
+                  Report an infrastructure incident.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="rounded-lg p-2 text-gray-400 transition hover:bg-gray-100 hover:text-gray-700"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Alert title
+                </label>
+                <input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                  minLength={2}
+                  maxLength={150}
+                  placeholder="High CPU usage"
+                  className={inputClass}
+                />
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Server
+                </label>
+                <select
+                  value={serverId}
+                  onChange={(e) => setServerId(e.target.value)}
+                  required
+                  className={inputClass}
+                >
+                  <option value="">Select a server</option>
+                  {servers.map((server) => (
+                    <option key={server.id} value={server.id}>
+                      {server.name}
+                    </option>
+                  ))}
+                </select>
+                {servers.length === 0 && (
+                  <p className="mt-1.5 text-xs text-amber-600">
+                    No servers available. Add a server first.
+                  </p>
+                )}
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Severity
+                </label>
+                <select
+                  value={severity}
+                  onChange={(e) => setSeverity(e.target.value as Alert["severity"])}
+                  className={inputClass}
+                >
+                  <option value="CRITICAL">Critical</option>
+                  <option value="WARNING">Warning</option>
+                  <option value="INFO">Info</option>
+                </select>
+              </div>
+
+              <div>
+                <label className="mb-1.5 block text-sm font-medium text-gray-700">
+                  Message <span className="font-normal text-gray-400">(optional)</span>
+                </label>
+                <textarea
+                  value={message}
+                  onChange={(e) => setMessage(e.target.value)}
+                  maxLength={500}
+                  rows={3}
+                  placeholder="Describe the incident..."
+                  className={inputClass}
+                />
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-gray-100 pt-4">
+              <button
+                type="button"
+                onClick={() => setShowForm(false)}
+                className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || servers.length === 0}
+                className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {saving ? "Creating..." : "Create alert"}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
-      <div className="flex flex-wrap gap-3">
-        <select
-          value={severityFilter}
-          onChange={(e) => setSeverityFilter(e.target.value)}
-          className={selectClass}
-        >
-          <option value="ALL">All severities</option>
-          <option value="CRITICAL">Critical</option>
-          <option value="WARNING">Warning</option>
-          <option value="INFO">Info</option>
-        </select>
+      {/* Filters */}
+      <div className="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm">
+        <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+          <div className="relative flex-1">
+            <Search className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search alerts, messages or servers..."
+              className={`${inputClass} pl-10`}
+            />
+          </div>
 
-        <select
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          className={selectClass}
-        >
-          <option value="ALL">All statuses</option>
-          <option value="ACTIVE">Active</option>
-          <option value="RESOLVED">Resolved</option>
-        </select>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={severityFilter}
+              onChange={(e) => setSeverityFilter(e.target.value)}
+              className={`${inputClass} w-auto min-w-36`}
+            >
+              <option value="ALL">All severities</option>
+              <option value="CRITICAL">Critical</option>
+              <option value="WARNING">Warning</option>
+              <option value="INFO">Info</option>
+            </select>
+
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className={`${inputClass} w-auto min-w-36`}
+            >
+              <option value="ALL">All statuses</option>
+              <option value="ACTIVE">Active</option>
+              <option value="RESOLVED">Resolved</option>
+            </select>
+          </div>
+        </div>
       </div>
 
-      <div className="overflow-hidden rounded-xl border border-gray-200 bg-white dark:border-gray-700 dark:bg-gray-900">
-        <div className="border-b border-gray-200 px-5 py-4 dark:border-gray-700">
-          <h2 className="font-semibold">Alert history</h2>
-          <p className="text-sm text-gray-600 dark:text-gray-400">
-            {filteredAlerts.length} alert(s) found
-          </p>
+      {/* Alert history */}
+      <div className="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm">
+        <div className="flex flex-col gap-2 border-b border-gray-100 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-semibold text-gray-900">Alert history</h2>
+            <p className="mt-0.5 text-sm text-gray-500">
+              Review incidents and their current status.
+            </p>
+          </div>
+          <span className="text-sm font-medium text-gray-500">
+            {filteredAlerts.length} result{filteredAlerts.length !== 1 ? "s" : ""}
+          </span>
         </div>
 
         {loading ? (
-          <div className="p-10 text-center text-sm text-gray-600 dark:text-gray-400">
+          <div className="flex items-center justify-center gap-3 p-14 text-sm text-gray-500">
+            <RefreshCw className="h-4 w-4 animate-spin" />
             Loading alerts...
           </div>
         ) : filteredAlerts.length === 0 ? (
-          <div className="p-10 text-center">
-            <AlertTriangle className="mx-auto mb-3 h-8 w-8 text-gray-500 dark:text-gray-400" />
-            <p className="font-medium">No alerts found</p>
-            <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">
-              There are no alerts matching your filters.
+          <div className="px-5 py-16 text-center">
+            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-gray-100 text-gray-400">
+              <Bell className="h-7 w-7" />
+            </div>
+            <h3 className="font-semibold text-gray-900">No alerts found</h3>
+            <p className="mt-1 text-sm text-gray-500">
+              Try changing your filters or create a new alert.
             </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
-              <thead className="bg-gray-100 text-gray-700 dark:bg-gray-800 dark:text-gray-300">
+              <thead className="bg-gray-50 text-xs uppercase tracking-wide text-gray-500">
                 <tr>
-                  {["Incident", "Server", "Severity", "Status", "Created", "Actions"].map((heading) => (
-                    <th key={heading} className="whitespace-nowrap px-5 py-3 font-semibold">
-                      {heading}
-                    </th>
-                  ))}
+                  <th className="px-5 py-3.5 font-semibold">Incident</th>
+                  <th className="px-5 py-3.5 font-semibold">Server</th>
+                  <th className="px-5 py-3.5 font-semibold">Severity</th>
+                  <th className="px-5 py-3.5 font-semibold">Status</th>
+                  <th className="px-5 py-3.5 font-semibold">Created</th>
+                  <th className="px-5 py-3.5 text-right font-semibold">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-gray-200 dark:divide-gray-700">
+
+              <tbody className="divide-y divide-gray-100">
                 {filteredAlerts.map((alert) => (
-                  <tr key={alert.id} className="hover:bg-gray-50 dark:hover:bg-gray-800/60">
-                    <td className="px-5 py-4">
-                      <p className="font-medium text-gray-900 dark:text-gray-100">{alert.title}</p>
-                      {alert.message && (
-                        <p className="mt-1 text-xs text-gray-600 dark:text-gray-400">{alert.message}</p>
-                      )}
+                  <tr key={alert.id} className="transition hover:bg-gray-50/80">
+                    <td className="min-w-64 px-5 py-4">
+                      <div className="flex items-start gap-3">
+                        <div
+                          className={`mt-0.5 rounded-lg p-2 ${
+                            alert.severity === "CRITICAL"
+                              ? "bg-red-50 text-red-600"
+                              : alert.severity === "WARNING"
+                                ? "bg-amber-50 text-amber-600"
+                                : "bg-blue-50 text-blue-600"
+                          }`}
+                        >
+                          <AlertTriangle className="h-4 w-4" />
+                        </div>
+                        <div>
+                          <p className="font-semibold text-gray-900">{alert.title}</p>
+                          {alert.message && (
+                            <p className="mt-1 max-w-sm text-xs leading-5 text-gray-500">
+                              {alert.message}
+                            </p>
+                          )}
+                        </div>
+                      </div>
                     </td>
-                    <td className="px-5 py-4 text-gray-800 dark:text-gray-200">
-                      {alert.server?.name ?? "Unknown"}
-                    </td>
-                    <td className="px-5 py-4">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${severityStyle(alert.severity)}`}>
-                        {alert.severity}
+
+                    <td className="whitespace-nowrap px-5 py-4 text-gray-600">
+                      <span className="inline-flex items-center gap-2">
+                        <ServerIcon className="h-4 w-4 text-gray-400" />
+                        {alert.server?.name ?? "Unknown"}
                       </span>
                     </td>
-                    <td className="px-5 py-4">
-                      <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusStyle(alert.status)}`}>
-                        {alert.status}
+
+                    <td className="whitespace-nowrap px-5 py-4">
+                      <SeverityBadge severity={alert.severity} />
+                    </td>
+
+                    <td className="whitespace-nowrap px-5 py-4">
+                      <StatusBadge status={alert.status} />
+                    </td>
+
+                    <td className="whitespace-nowrap px-5 py-4 text-gray-500">
+                      <span className="inline-flex items-center gap-2">
+                        <Clock3 className="h-3.5 w-3.5 text-gray-400" />
+                        {new Date(alert.createdAt).toLocaleString()}
                       </span>
                     </td>
-                    <td className="whitespace-nowrap px-5 py-4 text-gray-600 dark:text-gray-400">
-                      {new Date(alert.createdAt).toLocaleString()}
-                    </td>
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-2">
+
+                    <td className="whitespace-nowrap px-5 py-4">
+                      <div className="flex items-center justify-end gap-1">
                         {alert.status === "ACTIVE" && (
                           <button
                             onClick={() => resolveAlert(alert.id)}
                             title="Resolve alert"
-                            className="rounded-lg p-2 text-green-700 hover:bg-green-100 dark:text-green-400 dark:hover:bg-green-950"
+                            className="rounded-lg p-2 text-green-600 transition hover:bg-green-50"
                           >
                             <CheckCircle className="h-4 w-4" />
                           </button>
@@ -388,7 +566,7 @@ export default function AlertsPage() {
                         <button
                           onClick={() => deleteAlert(alert.id)}
                           title="Delete alert"
-                          className="rounded-lg p-2 text-red-700 hover:bg-red-100 dark:text-red-400 dark:hover:bg-red-950"
+                          className="rounded-lg p-2 text-red-500 transition hover:bg-red-50"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
