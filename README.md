@@ -180,6 +180,75 @@ Main API resources:
 
 Most resource endpoints support pagination. Some list endpoints also support filtering or search parameters. Consult Swagger for request schemas, parameters, and response details.
 
+## FAQ
+
+### 1. What is CloudOps Manager?
+
+CloudOps Manager is a web application for managing cloud infrastructure resources. It brings projects, environments, servers, applications, monitoring metrics, alerts, and user access together in one interface.
+
+### 2. Do I need to install Node.js or PostgreSQL?
+
+No. For the Docker Compose setup, you only need Git and Docker Desktop with Docker Compose. The frontend, backend, and database run in containers.
+
+### 3. How do I start the application?
+
+Clone the repository, move into the project directory, and run:
+
+```bash
+docker compose up -d --build
+```
+
+For a fresh database, initialize the development administrator with the seed command in the Getting Started section.
+
+### 4. What are the default development credentials?
+
+The seeded local development administrator is:
+
+- Email: `admin@cloudops.local`
+- Password: `Admin123!`
+
+These credentials are for local development only. Do not use them in a shared or production environment.
+
+### 5. What is the difference between Admin, DevOps, and Viewer?
+
+- **Admin:** Full access, including user management and deleting supported resources.
+- **DevOps:** Can view and manage infrastructure resources, create and resolve alerts, and generate sample metrics. Cannot manage users or perform Admin-only deletions.
+- **Viewer:** Read-only access to the main infrastructure, monitoring, and alert information.
+
+The backend enforces these permissions.
+
+### 6. Does Monitoring display real server metrics?
+
+Not yet. The current Monitoring page uses simulated sample metrics for demonstration and testing. Live telemetry collection from actual servers is not currently integrated.
+
+### 7. Do Settings change the backend configuration?
+
+No. The current Settings page stores interface preferences in the browser's local storage. These preferences do not enable or disable backend monitoring or alert processing.
+
+### 8. Where can I explore and test the API?
+
+Open the Swagger documentation at [http://localhost:3001/docs](http://localhost:3001/docs). It lists the available endpoints, parameters, request bodies, and response schemas. Most protected endpoints require a valid JWT access token.
+
+### 9. Which ports does the application use?
+
+- Frontend: `3000`
+- Backend API: `3001`
+- PostgreSQL: `5433` on the host machine
+
+### 10. How do I stop the application?
+
+Run:
+
+```bash
+docker compose down
+```
+
+This stops and removes the containers but keeps the named database volume. Avoid `docker compose down -v` unless you intentionally want to delete the database data.
+
+### 11. Is the project ready for production?
+
+The current setup is intended for development and demonstration. Before production use, configure strong secrets and database credentials, replace the default administrator credentials, enable HTTPS, and prepare a production deployment. Live monitoring and AWS deployment are not yet implemented.
+
 ## Configuration and security
 
 Docker Compose provides development defaults for local use. Before using the application outside a local development environment:
