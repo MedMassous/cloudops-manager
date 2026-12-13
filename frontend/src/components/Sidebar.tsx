@@ -19,12 +19,23 @@ import {
   LogOut,
   UserRound,
 } from "lucide-react";
+import { apiRequest } from "@/lib/api";
 
 type User = {
   id: string;
   email: string;
   fullName: string;
   role: string;
+};
+
+type Alert = {
+  id: string;
+  status: "ACTIVE" | "RESOLVED";
+};
+
+type AlertsResponse = {
+  data: Alert[];
+  meta?: unknown;
 };
 
 const navigation = [
@@ -42,7 +53,9 @@ const navigation = [
 export default function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+
   const [user, setUser] = useState<User | null>(null);
+  const [hasActiveAlerts, setHasActiveAlerts] = useState(false);
 
   useEffect(() => {
     const savedUser = localStorage.getItem("user");
@@ -54,6 +67,36 @@ export default function Sidebar() {
         localStorage.removeItem("user");
       }
     }
+  }, []);
+
+  // Check for active alerts immediately and every 5 seconds.
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadAlertStatus() {
+      try {
+        const response = await apiRequest<AlertsResponse>(
+          "/api/alerts?limit=100"
+        );
+
+        if (isMounted) {
+          setHasActiveAlerts(
+            response.data.some((alert) => alert.status === "ACTIVE")
+          );
+        }
+      } catch (error) {
+        console.error("Failed to load alert status:", error);
+      }
+    }
+
+    loadAlertStatus();
+
+    const intervalId = window.setInterval(loadAlertStatus, 5000);
+
+    return () => {
+      isMounted = false;
+      window.clearInterval(intervalId);
+    };
   }, []);
 
   function handleLogout() {
@@ -112,8 +155,12 @@ export default function Sidebar() {
                 <Icon size={18} strokeWidth={1.9} />
                 <span>{item.label}</span>
 
-                {item.label === "Alerts" && (
-                  <span className="ml-auto hidden h-1.5 w-1.5 rounded-full bg-orange-400 md:block" />
+                {item.label === "Alerts" && hasActiveAlerts && (
+                  <span
+                    className="ml-auto hidden h-1.5 w-1.5 rounded-full bg-orange-400 md:block"
+                    aria-label="Active alerts"
+                    title="Active alerts"
+                  />
                 )}
               </Link>
             );
