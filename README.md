@@ -65,31 +65,11 @@ PostgreSQL (:5432)
 
 ### AWS deployment architecture
 
-```text
-                 Internet
-                    |
-                    v
-             AWS Security Group
-               Ports 80 / 22
-                    |
-                    v
-              EC2 Instance
-             Ubuntu 24.04
-                    |
-             Docker Compose
-                    |
-                    v
-                Nginx :80
-                    |
-          +---------+---------+
-          |                   |
-          v                   v
-    Next.js :3000       NestJS :3001
-                              |
-                              v
-                         PostgreSQL
-                         :5432
-```
+The following diagram illustrates the AWS infrastructure provisioned with Terraform and the application deployment automated through EC2 User Data.
+
+![CloudOps Manager AWS Architecture](docs/CloudOps-Manager-AWS-Architecture.png)
+
+[View the full-size AWS architecture diagram](docs/CloudOps-Manager-AWS-Architecture.png).
 
 The frontend communicates with the backend through REST endpoints. Protected requests include the JWT access token. The backend validates authentication and role permissions before accessing application data.
 
@@ -668,7 +648,14 @@ Open a Pull Request on GitHub when the feature is ready for review.
 
 # 9. Project documentation
 
-Additional specifications and diagrams are maintained in the [docs directory](docs/).
+Project diagrams and specifications are maintained in the [docs directory](docs/).
+
+| Document | Description |
+|---|---|
+| [AWS architecture](docs/CloudOps-Manager-AWS-Architecture.png) | AWS deployment architecture, including the EC2 host and application services. |
+| [Class diagram](docs/CLASS%20DG.png) | Main application classes and their relationships. |
+| [Use case diagram](docs/use%20case.png) | Application actors and supported use cases. |
+| [Requirements](docs/requirements.md) | Functional and technical project requirements. |
 
 ---
 
