@@ -210,14 +210,30 @@ aws --version
 terraform version
 ```
 
-Configure credentials:
+### AWS Academy Learner Lab credentials
+
+For this project, use the temporary credentials supplied by Learner Lab rather than running `aws configure` with long-term credentials.
+
+1. Start your Learner Lab session and wait until it shows **AWS: Details**.
+2. Open **AWS Details → Show** under AWS CLI credentials.
+3. Copy the values for the access key, secret key, and session token.
+4. In your Mac terminal, export them (paste the actual values locally; never commit them):
 
 ```bash
-aws configure
-aws sts get-caller-identity
+export AWS_ACCESS_KEY_ID="PASTE_LEARNER_LAB_ACCESS_KEY"
+export AWS_SECRET_ACCESS_KEY="PASTE_LEARNER_LAB_SECRET_KEY"
+export AWS_SESSION_TOKEN="PASTE_LEARNER_LAB_SESSION_TOKEN"
+export AWS_DEFAULT_REGION="us-east-1"
 ```
 
-Use an AWS identity with the permissions required to create the state bucket and EC2 deployment resources. Avoid committing AWS credentials to the repository.
+Verify that the active identity is the Learner Lab role:
+
+```bash
+aws sts get-caller-identity
+aws configure list
+```
+
+Learner Lab credentials are temporary. When the lab session expires or restarts, copy and export a fresh set before running Terraform or the bootstrap script again. Do not save these credentials in a repository file or paste them into GitHub.
 
 ## Step 2. Create the Terraform state bucket
 
@@ -231,10 +247,10 @@ Create a local `terraform.tfvars` file in `terraform/bootstrap/`:
 
 ```hcl
 aws_region        = "us-east-1"
-state_bucket_name = "REPLACE-WITH-A-GLOBALLY-UNIQUE-BUCKET-NAME"
+state_bucket_name = "med-massous-cloud-ops-test"
 ```
 
-The bucket name must be globally unique across AWS.
+Use the bucket name you intend to keep (it must be globally unique across AWS). If you already attempted the earlier bootstrap and the bucket was created before the provider returned the Learner Lab Object Lock error, keep the same name: the CLI script detects a bucket already owned by your account and continues configuring it. If this name is unavailable or belongs to another account, choose another globally unique name.
 
 Create and validate the bucket:
 
@@ -247,7 +263,7 @@ terraform apply
 terraform output
 ```
 
-The bootstrap configuration uses the AWS CLI to enable S3 versioning, server-side encryption, public-access blocking, bucket ownership controls, and a policy denying insecure transport. The AWS provider is intentionally not used in this bootstrap step because the Learner Lab SCP blocks the S3 Object Lock configuration read performed by the provider. AWS CLI operations remain subject to Learner Lab permissions.
+The bootstrap configuration runs `create-state-bucket.sh` through Terraform's `terraform_data` resource. The script uses the AWS CLI to create/configure the bucket (versioning, AES-256 encryption, public-access blocking, bucket ownership controls, and a TLS-only bucket policy). It intentionally avoids the AWS Terraform provider for S3 bucket management because the Learner Lab SCP blocks the provider's `s3:GetBucketObjectLockConfiguration` read. The CLI still uses your active Learner Lab credentials and cannot bypass any other SCP restrictions. If an S3 CLI operation is denied, check the exact denied action; do not repeatedly rerun `apply` without addressing it.
 
 **Important:** The bootstrap configuration has its own local Terraform state because it creates the bucket used by the main configuration. Keep that bootstrap state private and backed up. Do not commit it.
 
@@ -262,10 +278,21 @@ cd ..
 Create `terraform/terraform.tfvars`:
 
 ```hcl
+aws_region       = "us-east-1"
+vpc_id           = "YOUR_VPC_ID"
+subnet_id        = "YOUR_SUBNET_ID"
+key_name         = "vockey"
+instance_type    = "t3.medium"
 allowed_ssh_cidr = "YOUR_PUBLIC_IPV4/32"
 ```
 
-Replace the example with your current public IPv4 address in CIDR notation. Do not set SSH access to `0.0.0.0/0`.
+Find your current public IPv4 address with:
+
+```bash
+curl -4 https://checkip.amazonaws.com
+```
+
+Append `/32` to that address for `allowed_ssh_cidr`. Do not set SSH access to `0.0.0.0/0`. Confirm that the VPC and subnet exist in the same region selected by `aws_region`, that the subnet has a route to an internet gateway, and that the `vockey` key pair exists in that region. The IDs currently present as Terraform defaults are account/region-specific examples; replace them with the VPC and subnet IDs available in your active Learner Lab if they do not exist there.
 
 Review the defaults in `variables.tf` before deploying:
 
@@ -274,24 +301,26 @@ Review the defaults in `variables.tf` before deploying:
 | AWS region | `us-east-1` |
 | Instance type | `t3.medium` |
 | EC2 key pair | `vockey` |
-| VPC | Existing VPC ID in the configuration |
-| Subnet | Existing subnet ID in the configuration |
+| VPC | ID currently set in `variables.tf`; verify it in Learner Lab |
+| Subnet | ID currently set in `variables.tf`; verify it in Learner Lab |
 | SSH source | Must be supplied in `terraform.tfvars` |
 
 The configured VPC and subnet must exist in the selected region, and the EC2 key pair must exist in the same region. Update the defaults if your AWS account uses different resources. Keep `terraform.tfvars` private; it is ignored by Git.
 
 ## Step 4. Initialize the S3 backend
 
-Use the bucket name created in Step 2:
+Use the exact bucket name and region from `terraform/bootstrap/terraform.tfvars` and the bootstrap output. For the example values above:
 
 ```bash
 terraform init \
-  -backend-config="bucket=YOUR_STATE_BUCKET_NAME" \
+  -backend-config="bucket=med-massous-cloud-ops-test" \
   -backend-config="key=cloudops-manager/terraform.tfstate" \
   -backend-config="region=us-east-1" \
   -backend-config="encrypt=true" \
   -backend-config="use_lockfile=true"
 ```
+
+The `region` here is the S3 bucket's region. If you chose another bucket name or region, change both values accordingly. Run this command from the `terraform/` directory, not from `terraform/bootstrap/`.
 
 This configures the S3 backend and native S3 lockfile support. Terraform 1.10 or newer is required.
 
@@ -304,6 +333,8 @@ terraform plan
 ```
 
 Review the plan carefully before creating resources.
+
+Before applying, confirm the Learner Lab session is still active and `aws sts get-caller-identity` succeeds. If credentials expired, refresh the three exported credential variables from AWS Details.
 
 ## Step 6. Create the EC2 instance
 
