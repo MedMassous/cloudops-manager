@@ -1,0 +1,43 @@
+name: Purge Terraform state from Git history
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: "Type PURGE to rewrite every branch and tag and remove the committed Terraform state files from history."
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  purge:
+    if: ${{ inputs.confirmation == 'PURGE' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install git-filter-repo
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git-filter-repo
+
+      - name: Clone all branches and tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git clone --bare "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" repo.git
+
+      - name: Remove Terraform state files from every reachable history
+        run: |
+          cd repo.git
+          git filter-repo --force \
+            --path terraform/terraform.tfstate \
+            --path terraform/terraform.tfstate.backup \
+            --invert-paths
+          git remote add origin "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git"
+
+      - name: Force-push rewritten branches and tags
+        run: |
+          cd repo.git
+          git push --force origin --all
+          git push --force origin --tags
