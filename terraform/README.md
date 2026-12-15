@@ -1,33 +1,71 @@
 # Terraform deployment
 
-## Requirements
+## Quick deployment (recommended)
 
-- Terraform 1.10 or newer
-- AWS CLI v2 with an active AWS Academy Learner Lab session and temporary credentials exported in the current terminal
-- An existing EC2 key pair in the selected AWS region
-- Permissions to create the S3 state bucket and the deployment resources
+You do not need to create Terraform variable files or run the bootstrap commands manually. The repository includes a helper that performs the setup for you.
 
-## 1. Create the remote state bucket
+### 1. Install the tools
 
-The separate `bootstrap/` configuration uses the AWS CLI to create a private S3 bucket with versioning, server-side encryption, public-access blocking, ownership controls, and a policy that denies insecure transport. It deliberately avoids the AWS Terraform provider for S3 bucket management: the AWS Learner Lab service control policy explicitly denies `s3:GetBucketObjectLockConfiguration`, which the provider calls while reading an `aws_s3_bucket` resource.
+Install:
+- [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html)
+- [Terraform 1.10 or newer](https://developer.hashicorp.com/terraform/install)
 
-Start Learner Lab and copy the temporary AWS CLI credentials from **AWS Details → Show**. Export all three values in the same terminal where you will run Terraform:
+### 2. Paste your Learner Lab credentials once
+
+1. Start your AWS Academy Learner Lab.
+2. Open **AWS Details → Show → AWS CLI**.
+3. Copy the complete AWS CLI credentials block and paste it once into the same terminal.
+4. Set the region and verify the connection:
 
 ```bash
-export AWS_ACCESS_KEY_ID="PASTE_LEARNER_LAB_ACCESS_KEY"
-export AWS_SECRET_ACCESS_KEY="PASTE_LEARNER_LAB_SECRET_KEY"
-export AWS_SESSION_TOKEN="PASTE_LEARNER_LAB_SESSION_TOKEN"
 export AWS_DEFAULT_REGION="us-east-1"
 aws sts get-caller-identity
 ```
 
-Do not use `aws configure` for the temporary Learner Lab session. Refresh these values whenever the lab expires or restarts.
+The copied block contains three temporary values. AWS Academy requires all three; the helper cannot replace or bypass them. You do not need `aws configure`. When the lab session expires, paste a fresh credentials block.
 
-Choose a globally unique bucket name and create a local `terraform.tfvars` file inside `terraform/bootstrap/`:
+### 3. Run the deployment helper
+
+From the repository root:
+
+```bash
+bash terraform/deploy.sh
+```
+
+The script automatically:
+- Detects the default VPC and subnet in the selected region.
+- Checks for the Learner Lab `vockey` EC2 key pair.
+- Detects your public IPv4 address and limits SSH access to that address.
+- Creates/configures the S3 bucket used for Terraform state.
+- Initializes, validates, and plans the EC2 deployment.
+- Shows the plan and asks for your approval before creating AWS resources.
+
+Press Enter at the confirmation prompt, review the Terraform plan, then approve the apply when prompted.
+
+The script creates local variable files if they do not already exist. Existing files are preserved. These files are ignored by Git and must not be committed.
+
+### What you need before running
+
+- An active Learner Lab session with valid credentials.
+- The `vockey` key pair in the selected region (default: `us-east-1`).
+- A default VPC and at least one default subnet in that region.
+- Learner Lab permission for the required S3 and EC2 actions.
+
+The script does not bypass Learner Lab service control policies. If it reports that a default VPC, subnet, or key pair is missing, or AWS denies an API action, use the manual configuration notes below or the error message to identify the missing permission.
+
+## Manual configuration (advanced)
+
+The following steps are only needed if you cannot use the helper script or want to customize the infrastructure.
+
+### Create the remote state bucket
+
+The separate `bootstrap/` configuration uses the AWS CLI to create a private S3 bucket with versioning, server-side encryption, public-access blocking, ownership controls, and a policy that denies insecure transport. It avoids the AWS Terraform provider for S3 bucket management because the Learner Lab service control policy explicitly denies the provider's `s3:GetBucketObjectLockConfiguration` read.
+
+If running manually, create `bootstrap/terraform.tfvars` with a globally unique bucket name and region:
 
 ```hcl
-state_bucket_name = "med-massous-cloud-ops-test"
 aws_region        = "us-east-1"
+state_bucket_name = "YOUR_UNIQUE_BUCKET_NAME"
 ```
 
 Then run:
@@ -35,29 +73,14 @@ Then run:
 ```bash
 cd terraform/bootstrap
 terraform init
-terraform fmt -check
 terraform validate
 terraform plan
 terraform apply
-terraform output
 ```
 
-Move into the main Terraform directory before creating the deployment variables:
+### Configure the EC2 deployment
 
-```bash
-cd ..
-pwd
-```
-
-The current directory should now be the repository's `terraform/` directory. Create `terraform.tfvars` here (this is the main deployment configuration, separate from `bootstrap/terraform.tfvars`).
-
-The bootstrap calls the AWS CLI through a Terraform `terraform_data` resource. It does not use the AWS Terraform provider for S3 bucket management because the Learner Lab SCP explicitly denies the provider's `s3:GetBucketObjectLockConfiguration` read. If the earlier failed attempt already created this bucket in the same account, the script handles `BucketAlreadyOwnedByYou` and applies the remaining configuration. All AWS CLI calls are still subject to Learner Lab restrictions.
-
-Keep the bootstrap state file private and backed up. The bootstrap configuration deliberately does not use the S3 backend it creates. `terraform destroy` removes only the Terraform tracking resource; it does not delete the S3 bucket.
-
-## 2. Configure deployment inputs
-
-Create `terraform/terraform.tfvars` (ignored by Git):
+From the `terraform/` directory (one level above `bootstrap/`), create `terraform.tfvars`:
 
 ```hcl
 aws_region       = "us-east-1"
@@ -68,17 +91,13 @@ instance_type    = "t3.medium"
 allowed_ssh_cidr = "YOUR_PUBLIC_IP/32"
 ```
 
-Get your current public IPv4 address with `curl -4 https://checkip.amazonaws.com` and append `/32`. Do not use `0.0.0.0/0` for SSH.
+Get your public IP with `curl -4 https://checkip.amazonaws.com`. The VPC, subnet, and key pair must exist in the selected region. The subnet needs internet access for EC2 User Data to install Docker and clone the repository. Never use `0.0.0.0/0` for SSH.
 
-The VPC, subnet, and EC2 key pair must exist in the selected AWS region. The IDs currently set as defaults in `variables.tf` are account/region-specific; verify them in the active Learner Lab and override them here if necessary. The subnet must have outbound internet access so EC2 User Data can install Docker and clone the GitHub repository.
-
-## 3. Initialize and deploy the application infrastructure
-
-Run from the `terraform/` directory (one level above `bootstrap/`), replacing the bucket name with the exact value from the bootstrap output. The backend region must be the bucket's region:
+Initialize the backend using the same bucket name and region used by the bootstrap configuration:
 
 ```bash
 terraform init \
-  -backend-config="bucket=YOUR_STATE_BUCKET_NAME" \
+  -backend-config="bucket=YOUR_UNIQUE_BUCKET_NAME" \
   -backend-config="key=cloudops-manager/terraform.tfstate" \
   -backend-config="region=us-east-1" \
   -backend-config="encrypt=true" \
@@ -90,7 +109,7 @@ terraform plan
 terraform apply
 ```
 
-The S3 backend uses bucket versioning for state recovery and S3 native lockfiles to prevent concurrent state writes. Before continuing, confirm the Learner Lab credentials are still active with `aws sts get-caller-identity`. Do not commit local state, `.tfvars`, or AWS credentials.
+Keep both `terraform.tfvars` files and the bootstrap local state private. Never commit credentials, variable files, or Terraform state.
 
 ## 4. Initial administrator login
 
