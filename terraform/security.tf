@@ -4,7 +4,7 @@ resource "aws_security_group" "cloudops" {
   vpc_id      = var.vpc_id
 
   ingress {
-    description = "SSH access from the operator's IP only"
+    description = "SSH access from operator IP only"
     from_port   = 22
     to_port     = 22
     protocol    = "tcp"
