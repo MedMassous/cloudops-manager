@@ -19,12 +19,13 @@ data "aws_ami" "ubuntu" {
 }
 
 resource "aws_instance" "cloudops" {
-  ami                    = data.aws_ami.ubuntu.id
-  instance_type          = var.instance_type
-  subnet_id              = var.subnet_id
-  vpc_security_group_ids = [aws_security_group.cloudops.id]
-  key_name               = var.key_name
-  user_data              = file("${path.module}/user-data.sh")
+  ami                         = data.aws_ami.ubuntu.id
+  instance_type               = var.instance_type
+  subnet_id                   = var.subnet_id
+  vpc_security_group_ids      = [aws_security_group.cloudops.id]
+  key_name                    = var.key_name
+  user_data                   = file("${path.module}/user-data.sh")
+  user_data_replace_on_change = true
 
   associate_public_ip_address = true
 
