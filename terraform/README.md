@@ -3,56 +3,58 @@
 ## Requirements
 
 - Terraform 1.10 or newer
-- AWS CLI configured with credentials that can manage the S3 state bucket and the deployment resources
+- AWS CLI credentials configured for the account and region
 - An existing EC2 key pair in the selected AWS region
+- Permissions to create the S3 state bucket and the deployment resources
 
 ## 1. Create the remote state bucket
 
-Choose a globally unique bucket name and replace `YOUR_UNIQUE_BUCKET_NAME` below. The default deployment region is `us-east-1`.
+The separate `bootstrap/` configuration creates a private S3 bucket with versioning, server-side encryption, public-access blocking, ownership controls, and a policy that denies insecure transport.
 
-```bash
-export TF_STATE_BUCKET="YOUR_UNIQUE_BUCKET_NAME"
+Choose a globally unique bucket name and create a local `terraform.tfvars` file inside `terraform/bootstrap/`:
 
-aws s3api create-bucket --bucket "$TF_STATE_BUCKET" --region us-east-1
-
-aws s3api put-bucket-versioning \
-  --bucket "$TF_STATE_BUCKET" \
-  --versioning-configuration Status=Enabled
-
-aws s3api put-public-access-block \
-  --bucket "$TF_STATE_BUCKET" \
-  --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-
-aws s3api put-bucket-encryption \
-  --bucket "$TF_STATE_BUCKET" \
-  --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+```hcl
+state_bucket_name = "your-globally-unique-cloudops-tfstate-name"
+aws_region        = "us-east-1"
 ```
 
-Keep this bucket. Terraform state contains infrastructure metadata and must not be committed to Git.
+Then run:
+
+```bash
+cd terraform/bootstrap
+terraform init
+terraform fmt -check
+terraform validate
+terraform plan
+terraform apply
+terraform output
+```
+
+Keep the bootstrap state file private and backed up. The bootstrap configuration deliberately does not use the S3 backend it creates.
 
 ## 2. Configure deployment inputs
 
-Get your current public IPv4 address, then create `terraform.tfvars` (this file is ignored by Git):
+Create `terraform/terraform.tfvars` (ignored by Git):
 
 ```hcl
 allowed_ssh_cidr = "YOUR_PUBLIC_IP/32"
 ```
 
-Review `aws_region`, `vpc_id`, `subnet_id`, and `key_name` in `variables.tf`. The configured VPC, subnet, and key pair must exist in the selected AWS region.
+Review `aws_region`, `vpc_id`, `subnet_id`, and `key_name` in `variables.tf`. The VPC, subnet, and EC2 key pair must exist in the selected AWS region.
 
-## 3. Initialize and deploy
+## 3. Initialize and deploy the application infrastructure
 
-Run from the `terraform/` directory:
+Run from the `terraform/` directory, replacing the bucket name with the value from the bootstrap output:
 
 ```bash
 terraform init \
-  -backend-config="bucket=$TF_STATE_BUCKET" \
+  -backend-config="bucket=YOUR_STATE_BUCKET_NAME" \
   -backend-config="key=cloudops-manager/terraform.tfstate" \
   -backend-config="region=us-east-1" \
   -backend-config="encrypt=true" \
   -backend-config="use_lockfile=true"
 
-terraform fmt -check
+terraform fmt -check -recursive
 terraform validate
 terraform plan
 terraform apply
@@ -68,11 +70,9 @@ The EC2 user-data script generates a unique administrator password and stores it
 sudo grep '^ADMIN_' /home/ubuntu/cloudops-manager/.env
 ```
 
-Use the printed `ADMIN_EMAIL` and `ADMIN_PASSWORD` to sign in, then change the password from the application if password management is available.
+Use the printed `ADMIN_EMAIL` and `ADMIN_PASSWORD` to sign in. The database seed only creates the administrator if the account does not already exist, so restarting the backend will not reset a changed password.
 
 ## 5. Troubleshooting first boot
-
-Cloud-init and deployment logs:
 
 ```bash
 sudo cloud-init status --long
@@ -83,3 +83,9 @@ sudo docker compose --env-file .env -f docker-compose.prod.yml logs --tail=200
 ```
 
 The application is exposed over HTTP on port 80. HTTPS is not configured by this Terraform stack yet; do not expose port 443 until TLS termination is configured.
+
+## 6. Git history cleanup after the previously committed state files
+
+The state files have been removed from the current branch, but old Git commits may still contain them. A manual GitHub Actions workflow is available at **Actions → Purge Terraform state from Git history → Run workflow**. Enter `PURGE` when prompted.
+
+This rewrites every branch and tag. Coordinate with collaborators and make a secure backup before running it. After it completes, everyone must re-clone the repository or reset their local refs to the rewritten history. GitHub may block the force-push if branch protection or repository rules prohibit it.
