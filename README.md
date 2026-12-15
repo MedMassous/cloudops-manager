@@ -501,7 +501,7 @@ git commit -m "feat: describe your changes"
 git push -u origin feat/your-feature-name
 ```
 
-Open a Pull Request on GitHub when the feature is ready for review. GitHub Actions validates Terraform formatting, configuration, and the EC2 User Data shell syntax when relevant files change.
+Open a Pull Request on GitHub when the feature is ready for review. When Terraform files change, GitHub Actions automatically formats the Terraform configuration, commits formatting corrections to `main` when needed, then checks formatting, initializes and validates the main Terraform configuration, and checks the EC2 User Data shell syntax. The workflow does not deploy AWS resources.
 
 # 8. Project documentation
 
