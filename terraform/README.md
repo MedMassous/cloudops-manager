@@ -9,7 +9,7 @@
 
 ## 1. Create the remote state bucket
 
-The separate `bootstrap/` configuration creates a private S3 bucket with versioning, server-side encryption, public-access blocking, ownership controls, and a policy that denies insecure transport.
+The separate `bootstrap/` configuration uses the AWS CLI to create a private S3 bucket with versioning, server-side encryption, public-access blocking, ownership controls, and a policy that denies insecure transport. It deliberately avoids the AWS Terraform provider for S3 bucket management: the AWS Learner Lab service control policy explicitly denies `s3:GetBucketObjectLockConfiguration`, which the provider calls while reading an `aws_s3_bucket` resource.
 
 Choose a globally unique bucket name and create a local `terraform.tfvars` file inside `terraform/bootstrap/`:
 
@@ -30,7 +30,7 @@ terraform apply
 terraform output
 ```
 
-Keep the bootstrap state file private and backed up. The bootstrap configuration deliberately does not use the S3 backend it creates.
+Keep the bootstrap state file private and backed up. The bootstrap configuration deliberately does not use the S3 backend it creates. `terraform destroy` removes only the Terraform tracking resource; it does not delete the S3 bucket.
 
 ## 2. Configure deployment inputs
 
