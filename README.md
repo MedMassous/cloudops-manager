@@ -1,30 +1,22 @@
 # CloudOps Manager
 
-A cloud infrastructure management and operations platform built with **Next.js**, **NestJS**, and **PostgreSQL**. It provides a centralized interface for organizing infrastructure resources, monitoring server metrics, managing alerts, and controlling user access through role-based permissions.
+A cloud infrastructure management and operations platform built with **Next.js**, **NestJS**, and **PostgreSQL**. It provides a centralized interface for organizing infrastructure resources, monitoring server metrics, managing alerts, and controlling access through role-based permissions.
 
-## Overview
+CloudOps Manager supports local Docker Compose development and an AWS EC2 deployment provisioned with Terraform. The AWS deployment uses EC2 User Data to install Docker, configure secrets, and deploy the application from the repository's `main` branch.
 
-CloudOps Manager is an engineering project focused on practical cloud and infrastructure operations. The application uses Docker Compose for containerization and a REST API to connect the frontend to a PostgreSQL database.
-
-The project supports two deployment methods:
-
-- **Local deployment:** Run the application using Docker Compose.
-- **AWS deployment:** Provision an EC2 instance with Terraform and automatically install, configure, and deploy the application using EC2 User Data.
-
-## Main features
+## Features
 
 - **Authentication:** JWT-based login and protected application routes.
-- **Role-based access control:** Admin, DevOps, and Viewer roles, enforced by the backend.
-- **Dashboard:** Central overview of infrastructure resources.
+- **Role-based access control:** Admin, DevOps, and Viewer roles enforced by backend guards.
+- **Dashboard:** Overview of infrastructure resources.
 - **Projects and environments:** Organize infrastructure by project and environment.
-- **Servers:** Manage server inventory and configuration details.
-- **Applications:** Track applications deployed in environments and on servers.
-- **Monitoring:** View CPU, memory, and availability metrics. Sample metrics can be generated for demonstration.
-- **Alerts:** Create, edit, resolve, search, filter, and delete infrastructure alerts according to role permissions.
-- **User management:** Admin-only user administration, including role and account status management.
-- **Settings:** Save local interface preferences in the browser.
+- **Servers and applications:** Manage server inventory and application records.
+- **Monitoring:** View CPU, memory, and availability metrics. Metrics are currently simulated for demonstration.
+- **Alerts:** Create, edit, resolve, search, filter, and delete alerts according to role permissions.
+- **User management:** Admin-only user administration.
+- **Settings:** Browser-local interface preferences.
 
-> **Current scope:** Monitoring data is simulated for demonstration; live infrastructure telemetry collection is not yet integrated. Settings preferences are browser-local and do not change backend configuration.
+> **Current scope:** Live telemetry collection from real servers is not integrated yet. Monitoring data is simulated. Settings preferences are stored in the browser and do not change backend infrastructure configuration.
 
 ## Technology stack
 
@@ -36,13 +28,13 @@ The project supports two deployment methods:
 | Database | PostgreSQL 16 |
 | ORM | Prisma 6 |
 | Authentication | JWT, Passport |
-| Validation | class-validator, class-transformer |
 | API documentation | Swagger / OpenAPI |
 | Containerization | Docker, Docker Compose |
-| Cloud infrastructure | AWS EC2, VPC, Security Groups, EBS |
+| Cloud | AWS EC2, VPC, Security Groups, EBS |
 | Infrastructure as Code | Terraform |
-| Server initialization | Ubuntu 24.04, EC2 User Data |
+| Instance bootstrap | Ubuntu 24.04, EC2 User Data |
 | Reverse proxy | Nginx |
+| CI | GitHub Actions (Terraform format, validation, and bootstrap shell syntax checks) |
 
 ## Architecture
 
@@ -52,28 +44,30 @@ The project supports two deployment methods:
 Browser
    |
    v
-Next.js Frontend (:3000)
+Nginx (AWS deployment, port 80)
    |
-   | REST API + JWT
-   v
-NestJS Backend (:3001)
+   +----> Next.js Frontend
    |
-   | Prisma ORM
-   v
-PostgreSQL (:5432)
+   +----> NestJS REST API
+                 |
+                 v
+              Prisma ORM
+                 |
+                 v
+             PostgreSQL
 ```
 
-### AWS deployment architecture
+For local development, the frontend and backend are exposed on ports 3000 and 3001 respectively. PostgreSQL is exposed on host port 5433.
 
-The following diagram illustrates the AWS infrastructure provisioned with Terraform and the application deployment automated through EC2 User Data.
+### AWS architecture
 
 ![CloudOps Manager AWS Architecture](docs/CloudOps-Manager-AWS-Architecture.png)
 
 [View the full-size AWS architecture diagram](docs/CloudOps-Manager-AWS-Architecture.png).
 
-The frontend communicates with the backend through REST endpoints. Protected requests include the JWT access token. The backend validates authentication and role permissions before accessing application data.
+Terraform provisions the EC2 instance and security group. The EC2 User Data script installs Docker, clones this repository's `main` branch, generates application secrets and an initial administrator password, then starts the production Docker Compose stack. Nginx is the public HTTP entry point; PostgreSQL and the application containers are not directly exposed by the EC2 security group.
 
-In the AWS deployment, Nginx is the public entry point. The frontend, backend, and database are not directly exposed to the internet.
+Terraform state for the application infrastructure is stored in a private, versioned, encrypted S3 bucket with S3 native state locking. A separate bootstrap Terraform configuration creates that bucket.
 
 ## Role permissions
 
@@ -89,14 +83,14 @@ In the AWS deployment, Nginx is the public entry point. The frontend, backend, a
 | Delete alerts | Yes | No | No |
 | Manage users | Yes | No | No |
 
-Permissions are enforced by backend guards; hiding an action in the frontend is not the security boundary.
+Permissions are enforced by backend guards; frontend visibility is not the security boundary.
 
-## Project structure
+## Repository structure
 
 ```text
 cloudops-manager/
 ├── backend/
-│   ├── prisma/                 # Prisma schema and migrations
+│   ├── prisma/                 # Prisma schema, migrations, and seed
 │   └── src/                    # NestJS modules and API
 ├── frontend/
 │   └── src/
@@ -104,16 +98,21 @@ cloudops-manager/
 │       ├── components/         # Shared UI components
 │       └── lib/                # API utilities
 ├── nginx/
-│   └── default.conf            # Nginx reverse proxy configuration
+│   └── default.conf            # Nginx reverse proxy
 ├── terraform/
+│   ├── bootstrap/              # Creates the remote state S3 bucket
+│   ├── backend.tf              # S3 backend declaration
 │   ├── main.tf                 # EC2 instance
-│   ├── providers.tf            # AWS provider
-│   ├── variables.tf            # Infrastructure variables
-│   ├── security.tf             # Security group rules
-│   ├── outputs.tf              # Terraform outputs
-│   └── user-data.sh            # EC2 first-boot deployment script
+│   ├── providers.tf            # AWS provider and Terraform version
+│   ├── variables.tf            # Deployment inputs
+│   ├── security.tf             # EC2 security group
+│   ├── outputs.tf              # EC2 connection outputs
+│   └── user-data.sh            # First-boot installation and deployment
+├── .github/workflows/
+│   ├── terraform.yml           # Terraform validation
+│   └── purge-terraform-state-history.yml
 ├── docker-compose.yml          # Local development
-├── docker-compose.prod.yml     # Production deployment
+├── docker-compose.prod.yml     # AWS production stack
 └── README.md
 ```
 
@@ -121,22 +120,19 @@ cloudops-manager/
 
 ## Requirements
 
-For local deployment:
-
+**Local development**
 - Git
-- Docker Desktop with Docker Compose
+- Docker Desktop (or Docker Engine) with the Docker Compose plugin
 
-For AWS deployment:
+**AWS deployment**
+- An AWS account and AWS CLI credentials
+- Terraform 1.10 or newer
+- An existing EC2 SSH key pair in the deployment region
+- Permission to create S3 buckets, EC2 resources, security groups, and related resources
 
-- An AWS account with permission to create EC2 instances and related resources.
-- AWS CLI installed and configured.
-- Terraform installed.
-- An existing EC2 SSH key pair.
-- Access to the GitHub repository.
+Node.js, npm, and a separately installed PostgreSQL server are not required to run the application with Docker Compose.
 
-Node.js, npm, and a separate PostgreSQL installation are not required when running the application with Docker Compose.
-
-# 1. Local development deployment
+# 1. Local development
 
 ### Step 1. Clone the repository
 
@@ -147,211 +143,201 @@ cd cloudops-manager
 
 ### Step 2. Start the application
 
-Run from the repository root:
-
 ```bash
 docker compose up -d --build
 ```
 
-### Step 3. Initialize the database
+The backend container automatically applies Prisma migrations and runs the seed script at startup. The local Compose configuration supplies development-only administrator credentials.
 
-On a fresh database, run:
-
-```bash
-docker compose exec backend npx prisma db seed
-```
-
-The seed creates the initial development administrator account.
-
-### Step 4. Open the application
+### Step 3. Open the application
 
 | Service | Address |
 |---|---|
-| Frontend | http://localhost:3000 |
+| Application / frontend | http://localhost:3000 |
 | Login | http://localhost:3000/login |
 | Backend API | http://localhost:3001/api |
 | Swagger documentation | http://localhost:3001/docs |
 | PostgreSQL (host) | localhost:5433 |
 
-**Development login**
+**Local development administrator**
 
 ```text
 Email:    admin@cloudops.local
-Password: Admin123!
+Password: LocalDevAdminPassword-ChangeMe-2026!
 ```
 
-These credentials are for local development only. Do not use them in a shared or production environment.
+These credentials are only for local development. Never reuse them in a public or production deployment.
+
+### Useful local Docker commands
+
+```bash
+docker compose ps
+docker compose logs -f
+docker compose logs -f backend
+docker compose logs -f frontend
+docker compose down
+```
+
+To rebuild after changing source code:
+
+```bash
+docker compose up -d --build
+```
+
+To reset the local database completely, you can remove the local database volume:
+
+```bash
+docker compose down -v
+docker compose up -d --build
+```
+
+**Warning:** `docker compose down -v` deletes the PostgreSQL data volume. Do not use it if you need to keep your data.
 
 # 2. AWS deployment with Terraform
 
-The AWS deployment uses Terraform to provision the infrastructure and EC2 User Data to automatically deploy the application during the instance's first boot.
+The AWS deployment creates an Ubuntu 24.04 EC2 instance and installs the application automatically on first boot. Terraform provisions the infrastructure; EC2 User Data installs Docker and deploys the repository's `main` branch.
 
-No GitHub Actions or CI/CD pipeline is required.
+Detailed Terraform instructions are also available in [terraform/README.md](terraform/README.md).
 
-### Deployment workflow
+## Step 1. Install and configure AWS CLI
 
-1. Terraform provisions the EC2 instance.
-2. Ubuntu 24.04 starts for the first time.
-3. EC2 User Data installs Git, Docker, and Docker Compose.
-4. The script clones the selected GitHub branch.
-5. Random PostgreSQL and JWT secrets are generated.
-6. A production `.env` file is created.
-7. Docker Compose builds and starts the application.
-8. Prisma applies database migrations.
-9. Nginx exposes the application through HTTP port 80.
-10. A health check verifies the backend.
+Install the [AWS CLI](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and [Terraform](https://developer.hashicorp.com/terraform/install).
 
-## Step 1. Install the required tools
-
-Install:
-
-- AWS CLI: https://aws.amazon.com/cli/
-- Terraform: https://developer.hashicorp.com/terraform/install
-
-Verify the installations:
+Check the tools:
 
 ```bash
 aws --version
-terraform --version
+terraform version
 ```
 
-## Step 2. Configure AWS credentials
-
-Configure your AWS CLI credentials:
+Configure credentials:
 
 ```bash
 aws configure
-```
-
-Provide your:
-
-- AWS Access Key ID
-- AWS Secret Access Key
-- Default AWS Region
-- Default output format
-
-Verify that your AWS account is accessible:
-
-```bash
 aws sts get-caller-identity
 ```
 
-Terraform uses these credentials to communicate with AWS.
+Use an AWS identity with the permissions required to create the state bucket and EC2 deployment resources. Avoid committing AWS credentials to the repository.
 
-## Step 3. Configure Terraform
+## Step 2. Create the Terraform state bucket
 
-Move into the Terraform directory:
+The application Terraform configuration uses an S3 backend. First, create its bucket using the separate bootstrap configuration.
 
 ```bash
-cd terraform
+cd terraform/bootstrap
 ```
 
-Review the infrastructure variables in `variables.tf`.
+Create a local `terraform.tfvars` file in `terraform/bootstrap/`:
 
-The current configuration includes:
+```hcl
+aws_region        = "us-east-1"
+state_bucket_name = "REPLACE-WITH-A-GLOBALLY-UNIQUE-BUCKET-NAME"
+```
 
-| Variable | Current value |
+The bucket name must be globally unique across AWS.
+
+Create and validate the bucket:
+
+```bash
+terraform init
+terraform fmt -check
+terraform validate
+terraform plan
+terraform apply
+terraform output
+```
+
+The bootstrap configuration enables S3 versioning, server-side encryption, public-access blocking, bucket ownership controls, and a policy denying insecure transport.
+
+**Important:** The bootstrap configuration has its own local Terraform state because it creates the bucket used by the main configuration. Keep that bootstrap state private and backed up. Do not commit it.
+
+## Step 3. Configure the EC2 deployment inputs
+
+Move into the main Terraform directory:
+
+```bash
+cd ..
+```
+
+Create `terraform/terraform.tfvars`:
+
+```hcl
+allowed_ssh_cidr = "YOUR_PUBLIC_IPV4/32"
+```
+
+Replace the example with your current public IPv4 address in CIDR notation. Do not set SSH access to `0.0.0.0/0`.
+
+Review the defaults in `variables.tf` before deploying:
+
+| Variable | Default |
 |---|---|
 | AWS region | `us-east-1` |
 | Instance type | `t3.medium` |
 | EC2 key pair | `vockey` |
-| Operating system | Ubuntu 24.04 |
-| Root volume | 30 GB gp3 |
-| Architecture | x86_64 |
+| VPC | Existing VPC ID in the configuration |
+| Subnet | Existing subnet ID in the configuration |
+| SSH source | Must be supplied in `terraform.tfvars` |
 
-**Important:** The configured VPC, subnet, and EC2 key pair must exist in your AWS account and region. Update the Terraform variables if your environment uses different resources.
+The configured VPC and subnet must exist in the selected region, and the EC2 key pair must exist in the same region. Update the defaults if your AWS account uses different resources. Keep `terraform.tfvars` private; it is ignored by Git.
 
-Make sure the key pair configured in Terraform is available locally so you can connect to the instance through SSH.
+## Step 4. Initialize the S3 backend
 
-## Step 4. Initialize Terraform
+Use the bucket name created in Step 2:
 
 ```bash
-terraform init
+terraform init \
+  -backend-config="bucket=YOUR_STATE_BUCKET_NAME" \
+  -backend-config="key=cloudops-manager/terraform.tfstate" \
+  -backend-config="region=us-east-1" \
+  -backend-config="encrypt=true" \
+  -backend-config="use_lockfile=true"
 ```
 
-This downloads the required Terraform providers.
+This configures the S3 backend and native S3 lockfile support. Terraform 1.10 or newer is required.
 
-## Step 5. Validate the configuration
+## Step 5. Validate and review the infrastructure
 
 ```bash
-terraform fmt -recursive
+terraform fmt -check -recursive
 terraform validate
-```
-
-## Step 6. Review the infrastructure plan
-
-```bash
 terraform plan
 ```
 
-Review the resources Terraform intends to create before applying.
+Review the plan carefully before creating resources.
 
-## Step 7. Create the EC2 instance
+## Step 6. Create the EC2 instance
 
 ```bash
 terraform apply
 ```
 
-Confirm the operation when prompted.
+Review and approve the changes when prompted. Terraform creates the EC2 instance and runs the User Data script during the first boot. The first deployment may take several minutes while the operating system installs Docker and the application images are built.
 
-Terraform creates the EC2 instance and executes the User Data script during the first boot.
-
-The initial deployment can take several minutes because Docker images must be downloaded and built.
-
-## Step 8. Retrieve the EC2 connection information
-
-After Terraform finishes:
+## Step 7. Retrieve the instance details
 
 ```bash
 terraform output
-```
-
-Retrieve the public IP:
-
-```bash
 terraform output -raw public_ip
-```
-
-Retrieve the SSH command:
-
-```bash
 terraform output -raw ssh_command
 ```
 
-Connect to the instance using the configured private key:
+Connect using the private key that matches the configured EC2 key pair:
 
 ```bash
 ssh -i /path/to/your-private-key.pem ubuntu@YOUR_EC2_PUBLIC_IP
 ```
 
-## Step 9. Verify the automatic deployment
+## Step 8. Verify first-boot deployment
 
-Check the cloud-init status:
+On the EC2 instance:
 
 ```bash
 sudo cloud-init status --wait
-```
-
-Check running containers:
-
-```bash
 sudo docker ps
-```
-
-The following services should be running:
-
-- Nginx
-- Frontend
-- Backend
-- PostgreSQL
-
-Check the backend health endpoint:
-
-```bash
 curl http://localhost/api/health
 ```
 
-Expected response:
+Expected health response:
 
 ```json
 {
@@ -360,167 +346,103 @@ Expected response:
 }
 ```
 
-If deployment fails, inspect the User Data log:
+If deployment fails, inspect the User Data and cloud-init logs:
 
 ```bash
-sudo tail -n 100 /var/log/user-data.log
+sudo tail -n 200 /var/log/user-data.log
+sudo tail -n 200 /var/log/cloud-init-output.log
+cd /home/ubuntu/cloudops-manager
+sudo docker compose --env-file .env -f docker-compose.prod.yml ps
+sudo docker compose --env-file .env -f docker-compose.prod.yml logs --tail=200
 ```
 
-You can also inspect cloud-init logs:
+## Step 9. Retrieve the initial administrator credentials
+
+During first boot, the User Data script generates a unique random administrator password and stores it in the EC2 instance's `.env` file. The administrator email is:
+
+```text
+admin@cloudops.local
+```
+
+Retrieve the generated credentials on the EC2 instance:
 
 ```bash
-sudo tail -n 100 /var/log/cloud-init-output.log
+sudo grep '^ADMIN_' /home/ubuntu/cloudops-manager/.env
 ```
 
-## Step 10. Access the application
+Treat the output as a secret. Do not paste it into GitHub, commit it, or share it in logs or screenshots. Use it to sign in, then change the password if the application supports password changes.
 
-Open the following address in your browser:
+The seed script creates the initial administrator only when the account does not already exist. Restarting the backend will not overwrite an existing administrator password.
+
+## Step 10. Access the deployed application
+
+Open the EC2 public IP in a browser:
 
 ```text
 http://YOUR_EC2_PUBLIC_IP
 ```
 
-The login page should appear.
+The production Nginx container listens on HTTP port 80 and proxies requests to the frontend and backend. HTTPS is not configured yet.
 
-Nginx listens on port 80 and forwards requests to the frontend and backend services.
+## Updating an existing EC2 deployment
 
-## Step 11. Prepare the first administrator account
-
-The production deployment automatically applies Prisma database migrations, but it does not automatically seed the development administrator account.
-
-If you need to initialize an administrator using the existing seed script, connect to EC2 and run:
+EC2 User Data runs on first boot; it does not automatically deploy every new GitHub commit. To update the application manually:
 
 ```bash
 cd /home/ubuntu/cloudops-manager
-
-sudo docker compose --env-file .env \
-  -f docker-compose.prod.yml \
-  exec backend npx prisma db seed
+sudo git pull origin main
+sudo docker compose --env-file .env -f docker-compose.prod.yml up -d --build
 ```
 
-The current development seed credentials are:
+The backend container applies pending Prisma migrations and runs the seed script on startup. Existing administrator passwords are not reset by the seed script.
 
-```text
-Email:    admin@cloudops.local
-Password: Admin123!
-```
-
-**Security:** Do not leave the development administrator credentials in use on a publicly accessible deployment. Configure a secure initial administrator credential before using the application with real users. Do not distribute the development credentials.
-
-After initializing the administrator, log in and use the Users page to create the required DevOps and Viewer accounts.
-
-# 3. Production configuration and security
-
-The AWS User Data script generates a production `.env` file automatically.
-
-The file contains:
-
-```env
-POSTGRES_DB=cloudops_manager
-POSTGRES_USER=cloudops
-POSTGRES_PASSWORD=<generated-random-password>
-JWT_SECRET=<generated-random-secret>
-JWT_EXPIRES_IN=8h
-FRONTEND_URL=http://<EC2_PUBLIC_IP>
-```
-
-The `.env` file is created on the EC2 instance and should not be committed to GitHub.
-
-### Important security considerations
-
-- Use strong, unique database credentials and JWT secrets.
-- Never commit `.env` files, passwords, tokens, or private keys.
-- Restrict SSH access (port 22) to trusted IP addresses.
-- Configure HTTPS using a domain name and SSL certificate before handling real user traffic.
-- Keep the database and backend ports private.
-- Back up PostgreSQL data regularly.
-- Keep the EC2 operating system and Docker images updated.
-- Avoid exposing development credentials or Swagger endpoints publicly unless required.
-
-**Current AWS configuration:** HTTP port 80 and SSH port 22 are enabled through the security group. HTTPS port 443 is allowed at the security group level, but an SSL certificate and HTTPS Nginx configuration must still be configured separately.
-
-# 4. Updating the AWS deployment
-
-The EC2 User Data script runs during the initial instance boot. It does not continuously monitor GitHub or automatically deploy new commits.
-
-To deploy a newer version manually:
-
-Connect to EC2:
+Check the deployment:
 
 ```bash
-ssh -i /path/to/your-private-key.pem ubuntu@YOUR_EC2_PUBLIC_IP
-```
-
-Move into the application directory:
-
-```bash
-cd /home/ubuntu/cloudops-manager
-```
-
-Pull the latest changes from the deployed branch:
-
-```bash
-sudo git pull origin feat/aws-deployment
-```
-
-Rebuild and restart the application:
-
-```bash
-sudo docker compose --env-file .env \
-  -f docker-compose.prod.yml \
-  up -d --build
-```
-
-Check the containers:
-
-```bash
-sudo docker ps
-```
-
-Check the backend health endpoint:
-
-```bash
+sudo docker compose --env-file .env -f docker-compose.prod.yml ps
+sudo docker compose --env-file .env -f docker-compose.prod.yml logs --tail=100
 curl http://localhost/api/health
 ```
 
-The existing `.env` file and PostgreSQL Docker volume are retained during this update.
+Do not use `docker compose down -v` during a routine update; it deletes the PostgreSQL volume.
 
-> **Important:** Do not run `docker compose down -v` during a normal update. The `-v` option removes named volumes and can permanently delete the database data.
+# 3. Terraform state and Git history security
 
-# 5. Useful Docker commands
+- Terraform state files and `.tfvars` files are excluded by `.gitignore`.
+- The main infrastructure state is stored in the private S3 backend configured above.
+- The S3 bucket has versioning and encryption enabled, public access blocked, and native state locking.
+- The bootstrap Terraform state remains local unless you separately configure secure storage for it.
 
-Run these commands from the repository root for local development.
+The Terraform state files that were previously committed have been deleted from the current branch. To remove them from older commits as well, a manual workflow is available:
 
-| Task | Command |
-|---|---|
-| Start containers | `docker compose up -d` |
-| Build and start | `docker compose up -d --build` |
-| Check container status | `docker compose ps` |
-| Follow all logs | `docker compose logs -f` |
-| Backend logs | `docker compose logs -f backend` |
-| Frontend logs | `docker compose logs -f frontend` |
-| PostgreSQL logs | `docker compose logs -f postgres` |
-| Rebuild frontend | `docker compose up -d --build frontend` |
-| Rebuild backend | `docker compose up -d --build backend` |
-| Stop containers | `docker compose down` |
+1. Open **GitHub → Actions → Purge Terraform state from Git history**.
+2. Select **Run workflow**.
+3. Enter `PURGE` as the confirmation value.
+4. Start the workflow and verify that it completes successfully.
 
-For AWS production deployment, use the `docker-compose.prod.yml` file and include the `--env-file .env` option.
+This operation rewrites Git history for all branches and tags. Coordinate with collaborators first. After a successful rewrite, re-clone the repository or reset all local references to the new history. GitHub branch protection or repository rules may block the force-push. Forks, old clones, caches, or other copies may still contain the old objects.
 
-**Database warning:** Do not use `docker compose down -v` unless you intentionally want to delete the PostgreSQL data volume.
+# 4. Production security and limitations
 
-# 6. Backend API
+- SSH access is restricted to the CIDR configured in `allowed_ssh_cidr`.
+- Only HTTP port 80 is open to public application traffic. HTTPS/TLS is not configured yet.
+- PostgreSQL and the backend are not directly exposed by the EC2 security group.
+- The EC2 root EBS volume is encrypted and configured to be deleted when the instance is terminated.
+- The application currently uses a Docker named volume for PostgreSQL data on the EC2 instance.
+- No automated database backup or restore process is configured in this project yet.
+- Monitoring metrics are simulated; live server telemetry collection is not integrated.
+- The initial administrator password is randomly generated at first boot and stored in the instance's `.env` file.
 
-The REST API is documented with Swagger.
+**Data-loss warning:** Destroying or replacing the EC2 instance can delete its root EBS volume and the PostgreSQL Docker volume stored on it. Back up the database before destroying or replacing the instance if the data matters.
 
-Local development:
+Before using this deployment for real users, configure HTTPS, a tested database backup and restore process, appropriate AWS IAM permissions, operating-system patching, and operational monitoring.
 
-http://localhost:3001/docs
+# 5. API documentation
 
-AWS deployment:
+Swagger is available at:
 
-```text
-http://YOUR_EC2_PUBLIC_IP/docs
-```
+- Local: http://localhost:3001/docs
+- AWS: http://YOUR_EC2_PUBLIC_IP/docs
 
 Main API resources:
 
@@ -535,98 +457,33 @@ Main API resources:
 | Metrics | `/api/metrics` | Monitoring metrics and sample generation |
 | Alerts | `/api/alerts` | Alert management |
 
-Most resource endpoints support pagination. Some list endpoints also support filtering or search parameters. Consult Swagger for request schemas, parameters, and response details.
+Consult Swagger for endpoint parameters, request schemas, and response details. Protected endpoints require a valid JWT.
 
-# 7. FAQ
+# 6. Useful Docker commands
 
-### 1. What is CloudOps Manager?
+**Local development** (run from the repository root):
 
-CloudOps Manager is a web application for managing cloud infrastructure resources. It brings projects, environments, servers, applications, monitoring metrics, alerts, and user access together in one interface.
+| Task | Command |
+|---|---|
+| Start containers | `docker compose up -d` |
+| Build and start | `docker compose up -d --build` |
+| Check status | `docker compose ps` |
+| Follow logs | `docker compose logs -f` |
+| Backend logs | `docker compose logs -f backend` |
+| Frontend logs | `docker compose logs -f frontend` |
+| Stop containers | `docker compose down` |
 
-### 2. Do I need to install Node.js or PostgreSQL?
-
-No. For the Docker Compose setup, you only need Git and Docker Desktop with Docker Compose. The frontend, backend, and database run in containers.
-
-### 3. How do I start the application locally?
-
-Clone the repository, move into the project directory, and run:
+**AWS production** (run from `/home/ubuntu/cloudops-manager` on EC2):
 
 ```bash
-docker compose up -d --build
+sudo docker compose --env-file .env -f docker-compose.prod.yml ps
+sudo docker compose --env-file .env -f docker-compose.prod.yml logs -f
+sudo docker compose --env-file .env -f docker-compose.prod.yml up -d --build
 ```
 
-For a fresh database, initialize the development administrator with the seed command in the Getting Started section.
+Avoid `down -v` unless you intentionally want to delete the database volume.
 
-### 4. What are the default development credentials?
-
-The seeded local development administrator is:
-
-- Email: `admin@cloudops.local`
-- Password: `Admin123!`
-
-These credentials are for local development only. Do not use them in a shared or production environment.
-
-### 5. What is the difference between Admin, DevOps, and Viewer?
-
-- **Admin:** Full access, including user management and deleting supported resources.
-- **DevOps:** Can view and manage infrastructure resources, create and resolve alerts, and generate sample metrics. Cannot manage users or perform Admin-only deletions.
-- **Viewer:** Read-only access to the main infrastructure, monitoring, and alert information.
-
-The backend enforces these permissions.
-
-### 6. Does Monitoring display real server metrics?
-
-Not yet. The current Monitoring page uses simulated sample metrics for demonstration and testing. Live telemetry collection from actual servers is not currently integrated.
-
-### 7. Do Settings change the backend configuration?
-
-No. The current Settings page stores interface preferences in the browser's local storage. These preferences do not enable or disable backend monitoring or alert processing.
-
-### 8. Where can I explore and test the API?
-
-Open Swagger at:
-
-- Local: `http://localhost:3001/docs`
-- AWS: `http://YOUR_EC2_PUBLIC_IP/docs`
-
-Most protected endpoints require a valid JWT access token.
-
-### 9. Which ports does the application use?
-
-| Service | Local development | AWS deployment |
-|---|---:|---:|
-| Nginx | Not used in the standard local setup | 80 |
-| Frontend | 3000 | Internal 3000 |
-| Backend API | 3001 | Internal 3001 |
-| PostgreSQL | Host 5433 | Internal 5432 |
-| SSH | Not applicable | 22 |
-
-The AWS security group does not expose PostgreSQL or the backend directly to the public internet.
-
-### 10. Does pushing to GitHub automatically update the AWS application?
-
-No. EC2 User Data runs at first boot. To deploy new commits, connect to EC2, pull the latest code, and rebuild the Docker Compose services using the update procedure above.
-
-### 11. Does destroying the EC2 instance delete the database?
-
-The current configuration uses a Docker named volume stored on the EC2 instance's root EBS volume. The root volume is configured for deletion when the instance is terminated.
-
-Therefore, destroying or replacing the EC2 instance can delete the database data. Back up the database before destroying the instance if the data matters.
-
-### 12. Is the application production-ready?
-
-The application has a working AWS EC2 deployment with Docker Compose, PostgreSQL, Nginx, automatic first-boot provisioning, and backend health checks.
-
-However, additional production hardening is still recommended:
-
-- HTTPS and SSL certificate configuration.
-- Restricted SSH access or AWS Systems Manager Session Manager.
-- Secure initial administrator credentials.
-- Automated database backups and recovery testing.
-- Monitoring and operational alerting.
-- A planned update and rollback procedure.
-
-# 8. Development workflow
+# 7. Development workflow
 
 The intended Git workflow is:
 
@@ -644,18 +501,19 @@ git commit -m "feat: describe your changes"
 git push -u origin feat/your-feature-name
 ```
 
-Open a Pull Request on GitHub when the feature is ready for review.
+Open a Pull Request on GitHub when the feature is ready for review. GitHub Actions validates Terraform formatting, configuration, and the EC2 User Data shell syntax when relevant files change.
 
-# 9. Project documentation
+# 8. Project documentation
 
 Project diagrams and specifications are maintained in the [docs directory](docs/).
 
 | Document | Description |
 |---|---|
-| [AWS architecture](docs/CloudOps-Manager-AWS-Architecture.png) | AWS deployment architecture, including the EC2 host and application services. |
-| [Class diagram](docs/CLASS%20DG.png) | Main application classes and their relationships. |
-| [Use case diagram](docs/use%20case.png) | Application actors and supported use cases. |
-| [Requirements](docs/requirements.md) | Functional and technical project requirements. |
+| [AWS architecture](docs/CloudOps-Manager-AWS-Architecture.png) | AWS deployment architecture |
+| [Class diagram](docs/CLASS%20DG.png) | Main application classes and relationships |
+| [Use case diagram](docs/use%20case.png) | Application actors and use cases |
+| [Requirements](docs/requirements.md) | Functional and technical requirements |
+| [Terraform deployment guide](terraform/README.md) | S3 state bucket bootstrap and EC2 deployment instructions |
 
 ---
 
