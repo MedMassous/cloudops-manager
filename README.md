@@ -67,7 +67,7 @@ For local development, the frontend and backend are exposed on ports 3000 and 30
 
 Terraform provisions the EC2 instance and security group. The EC2 User Data script installs Docker, clones this repository's `main` branch, generates application secrets and an initial administrator password, then starts the production Docker Compose stack. Nginx is the public HTTP entry point; PostgreSQL and the application containers are not directly exposed by the EC2 security group.
 
-Terraform state for the application infrastructure is stored in a private, versioned, encrypted S3 bucket with S3 native state locking. A separate bootstrap Terraform configuration creates that bucket.
+Terraform state for the application infrastructure is stored in a private, versioned, encrypted S3 bucket with S3 native state locking. A separate bootstrap configuration creates that bucket through the AWS CLI. This avoids an AWS provider S3 bucket read call that the Learner Lab service control policy explicitly denies.
 
 ## Role permissions
 
@@ -247,7 +247,7 @@ terraform apply
 terraform output
 ```
 
-The bootstrap configuration enables S3 versioning, server-side encryption, public-access blocking, bucket ownership controls, and a policy denying insecure transport.
+The bootstrap configuration uses the AWS CLI to enable S3 versioning, server-side encryption, public-access blocking, bucket ownership controls, and a policy denying insecure transport. The AWS provider is intentionally not used in this bootstrap step because the Learner Lab SCP blocks the S3 Object Lock configuration read performed by the provider. AWS CLI operations remain subject to Learner Lab permissions.
 
 **Important:** The bootstrap configuration has its own local Terraform state because it creates the bucket used by the main configuration. Keep that bootstrap state private and backed up. Do not commit it.
 
@@ -501,7 +501,7 @@ git commit -m "feat: describe your changes"
 git push -u origin feat/your-feature-name
 ```
 
-Open a Pull Request on GitHub when the feature is ready for review. When Terraform files change, GitHub Actions automatically formats the Terraform configuration, commits formatting corrections to `main` when needed, then checks formatting, initializes and validates the main Terraform configuration, and checks the EC2 User Data shell syntax. The workflow does not deploy AWS resources.
+Open a Pull Request on GitHub when the feature is ready for review. When Terraform files change, GitHub Actions automatically formats the Terraform configuration, commits formatting corrections to `main` when needed, then checks formatting, initializes and validates both Terraform configurations, and checks the EC2 User Data and bootstrap shell scripts. The workflow does not deploy AWS resources.
 
 # 8. Project documentation
 
