@@ -16,13 +16,20 @@ async function main() {
     where: { name: RoleName.ADMIN },
   });
 
+  const passwordHash = await hash('Admin123!', 12);
+
   await prisma.user.upsert({
     where: { email: 'admin@cloudops.local' },
-    update: {},
+    update: {
+      fullName: 'CloudOps Administrator',
+      passwordHash,
+      roleId: adminRole.id,
+      isActive: true,
+    },
     create: {
       fullName: 'CloudOps Administrator',
       email: 'admin@cloudops.local',
-      passwordHash: await hash('Admin123!', 12),
+      passwordHash,
       roleId: adminRole.id,
     },
   });
