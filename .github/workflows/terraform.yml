@@ -45,13 +45,23 @@ jobs:
         run: terraform fmt -check -recursive
         working-directory: terraform
 
-      - name: Initialize without remote backend
+      - name: Initialize main configuration without remote backend
         run: terraform init -backend=false -input=false
         working-directory: terraform
 
-      - name: Validate configuration
+      - name: Validate main configuration
         run: terraform validate
         working-directory: terraform
 
-      - name: Check EC2 user-data shell syntax
-        run: bash -n terraform/user-data.sh
+      - name: Initialize bootstrap configuration
+        run: terraform init -backend=false -input=false
+        working-directory: terraform/bootstrap
+
+      - name: Validate bootstrap configuration
+        run: terraform validate
+        working-directory: terraform/bootstrap
+
+      - name: Check shell script syntax
+        run: |
+          bash -n terraform/user-data.sh
+          bash -n terraform/bootstrap/create-state-bucket.sh
