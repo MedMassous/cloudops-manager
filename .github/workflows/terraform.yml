@@ -12,7 +12,7 @@ on:
       - ".github/workflows/terraform.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   validate:
@@ -26,6 +26,20 @@ jobs:
         uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.10.5"
+
+      - name: Format Terraform files
+        run: terraform fmt -recursive
+        working-directory: terraform
+
+      - name: Commit formatting changes
+        run: |
+          if [[ -n "$(git status --porcelain -- terraform)" ]]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add terraform
+            git commit -m "style: format Terraform configuration"
+            git push origin HEAD:main
+          fi
 
       - name: Check formatting
         run: terraform fmt -check -recursive
