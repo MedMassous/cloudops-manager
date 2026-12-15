@@ -27,3 +27,13 @@ variable "instance_type" {
   type        = string
   default     = "t3.medium"
 }
+
+variable "allowed_ssh_cidr" {
+  description = "Your public IPv4 address in CIDR notation (for example, 203.0.113.10/32). Do not use 0.0.0.0/0."
+  type        = string
+
+  validation {
+    condition     = can(cidrnetmask(var.allowed_ssh_cidr)) && var.allowed_ssh_cidr != "0.0.0.0/0"
+    error_message = "Set allowed_ssh_cidr to your public IP with /32. SSH must not be open to the internet."
+  }
+}
