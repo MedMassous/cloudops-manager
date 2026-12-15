@@ -42,6 +42,15 @@ terraform apply
 terraform output
 ```
 
+Move into the main Terraform directory before creating the deployment variables:
+
+```bash
+cd ..
+pwd
+```
+
+The current directory should now be the repository's `terraform/` directory. Create `terraform.tfvars` here (this is the main deployment configuration, separate from `bootstrap/terraform.tfvars`).
+
 The bootstrap calls the AWS CLI through a Terraform `terraform_data` resource. It does not use the AWS Terraform provider for S3 bucket management because the Learner Lab SCP explicitly denies the provider's `s3:GetBucketObjectLockConfiguration` read. If the earlier failed attempt already created this bucket in the same account, the script handles `BucketAlreadyOwnedByYou` and applies the remaining configuration. All AWS CLI calls are still subject to Learner Lab restrictions.
 
 Keep the bootstrap state file private and backed up. The bootstrap configuration deliberately does not use the S3 backend it creates. `terraform destroy` removes only the Terraform tracking resource; it does not delete the S3 bucket.
@@ -85,7 +94,7 @@ The S3 backend uses bucket versioning for state recovery and S3 native lockfiles
 
 ## 4. Initial administrator login
 
-The EC2 user-data script generates a unique administrator password and stores it in the instance's root-owned deployment environment file. After connecting to the instance, retrieve it with:
+The EC2 user-data script generates a unique administrator password and stores it in the instance's deployment `.env` file with restrictive mode `600` permissions (owned by the `ubuntu` user). After connecting to the instance, retrieve it with:
 
 ```bash
 sudo grep '^ADMIN_' /home/ubuntu/cloudops-manager/.env
