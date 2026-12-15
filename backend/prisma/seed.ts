@@ -1,11 +1,16 @@
-
 import { PrismaClient, RoleName } from '@prisma/client';
 import { hash } from 'bcrypt';
 
 const prisma = new PrismaClient();
 
 async function main() {
-  // Create all roles if they do not exist
+  const adminEmail = process.env.ADMIN_EMAIL;
+  const adminPassword = process.env.ADMIN_PASSWORD;
+
+  if (!adminEmail || !adminPassword || adminPassword.length < 24) {
+    throw new Error('ADMIN_EMAIL and a strong ADMIN_PASSWORD (at least 24 characters) must be configured.');
+  }
+
   for (const name of Object.values(RoleName)) {
     await prisma.role.upsert({
       where: { name },
@@ -14,17 +19,14 @@ async function main() {
     });
   }
 
-  // Get the ADMIN role
   const adminRole = await prisma.role.findUniqueOrThrow({
     where: { name: RoleName.ADMIN },
   });
 
-  // Generate admin password hash
-  const passwordHash = await hash('Admin123!', 12);
+  const passwordHash = await hash(adminPassword, 12);
 
-  // Create or update the admin account
   await prisma.user.upsert({
-    where: { email: 'admin@cloudops.local' },
+    where: { email: adminEmail },
     update: {
       fullName: 'CloudOps Administrator',
       passwordHash,
@@ -33,13 +35,13 @@ async function main() {
     },
     create: {
       fullName: 'CloudOps Administrator',
-      email: 'admin@cloudops.local',
+      email: adminEmail,
       passwordHash,
       roleId: adminRole.id,
     },
   });
 
-  console.log('Admin account seeded successfully.');
+  console.log(`Administrator account ensured for ${adminEmail}.`);
 }
 
 main()
