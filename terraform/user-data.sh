@@ -28,6 +28,7 @@ git clone --branch "$BRANCH" --single-branch "$REPO_URL" "$APP_DIR"
 
 POSTGRES_PASSWORD="$(openssl rand -hex 32)"
 JWT_SECRET="$(openssl rand -hex 64)"
+ADMIN_PASSWORD="$(openssl rand -hex 24)"
 
 TOKEN="$(curl -fsS -X PUT "http://169.254.169.254/latest/api/token" -H "X-aws-ec2-metadata-token-ttl-seconds: 21600")"
 EC2_IP="$(curl -fsS "http://169.254.169.254/latest/meta-data/public-ipv4" -H "X-aws-ec2-metadata-token: $TOKEN")"
@@ -38,6 +39,8 @@ POSTGRES_USER=cloudops
 POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 JWT_SECRET=${JWT_SECRET}
 JWT_EXPIRES_IN=8h
+ADMIN_EMAIL=admin@cloudops.local
+ADMIN_PASSWORD=${ADMIN_PASSWORD}
 FRONTEND_URL=http://${EC2_IP}
 EOF
 
