@@ -6,7 +6,7 @@ resource "terraform_data" "terraform_state_bucket" {
   ]
 
   provisioner "local-exec" {
-    command     = "${path.module}/create-state-bucket.sh ${var.state_bucket_name} ${var.aws_region}"
+    command     = "bash ${path.module}/create-state-bucket.sh ${var.state_bucket_name} ${var.aws_region}"
     interpreter = ["/bin/bash", "-c"]
   }
 }
