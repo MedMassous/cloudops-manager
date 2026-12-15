@@ -125,8 +125,8 @@ cloudops-manager/
 - Docker Desktop (or Docker Engine) with the Docker Compose plugin
 
 **AWS deployment**
-- An AWS account and AWS CLI credentials
-- Terraform 1.10 or newer
+- An active AWS Academy Learner Lab session (or an AWS account with equivalent permissions)
+- AWS CLI v2 and Terraform 1.10 or newer
 - An existing EC2 SSH key pair in the deployment region
 - Permission to create S3 buckets, EC2 resources, security groups, and related resources
 
