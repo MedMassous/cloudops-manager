@@ -16,7 +16,6 @@ for command in aws terraform curl; do
 done
 
 echo "Checking AWS Academy credentials..."
-IDENTITY="$(aws sts get-caller-identity --output json)"
 ACCOUNT_ID="$(aws sts get-caller-identity --query Account --output text)"
 echo "Connected to AWS account: $ACCOUNT_ID"
 
@@ -84,6 +83,7 @@ echo "Creating/checking the Terraform state bucket..."
 terraform -chdir="$TERRAFORM_DIR/bootstrap" init
 terraform -chdir="$TERRAFORM_DIR/bootstrap" validate
 terraform -chdir="$TERRAFORM_DIR/bootstrap" apply -auto-approve
+BUCKET_NAME="$(terraform -chdir="$TERRAFORM_DIR/bootstrap" output -raw state_bucket_name)"
 
 echo
 echo "Preparing the EC2 deployment..."
