@@ -1,0 +1,43 @@
+name: Terraform validation
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+  pull_request:
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Format and validate Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "1.10.5"
+
+      - name: Check formatting
+        run: terraform fmt -check -recursive
+        working-directory: terraform
+
+      - name: Initialize without remote backend
+        run: terraform init -backend=false -input=false
+        working-directory: terraform
+
+      - name: Validate configuration
+        run: terraform validate
+        working-directory: terraform
+
+      - name: Check EC2 user-data shell syntax
+        run: bash -n terraform/user-data.sh
