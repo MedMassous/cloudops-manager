@@ -163,7 +163,7 @@ The backend container automatically applies Prisma migrations and runs the seed 
 
 ```text
 Email:    admin@cloudops.local
-Password: LocalDevAdminPassword-ChangeMe-2026!
+Password: Admin123!
 ```
 
 These credentials are only for local development. Never reuse them in a public or production deployment.
