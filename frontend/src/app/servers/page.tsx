@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -18,9 +17,30 @@ import {
   Search,
   Server,
   Trash2,
-  X,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
+import {
+  canDeleteResources,
+  canManageResources,
+  getStoredUser,
+  type UserRole,
+} from "@/lib/auth";
+import {
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLASS,
+  EmptyState,
+  ErrorBanner,
+  INPUT_CLASS,
+  LoadingState,
+  Modal,
+  PageContainer,
+  PageHeader,
+  ReadOnlyBadge,
+  SELECT_CLASS,
+  StatCard,
+  StatusBadge,
+} from "@/components/ui";
 
 type ServerStatus = "ONLINE" | "DEGRADED" | "OFFLINE" | "UNKNOWN";
 
@@ -68,69 +88,6 @@ const statusOptions: { value: ServerStatus; label: string }[] = [
   { value: "UNKNOWN", label: "Unknown" },
 ];
 
-const statusStyles: Record<ServerStatus, string> = {
-  ONLINE: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
-  DEGRADED: "bg-amber-50 text-amber-700 ring-amber-600/20",
-  OFFLINE: "bg-red-50 text-red-700 ring-red-600/20",
-  UNKNOWN: "bg-slate-100 text-slate-600 ring-slate-500/20",
-};
-
-const inputClass =
-  "w-full rounded-lg border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-2 focus:ring-blue-500/10";
-
-function StatusBadge({ status }: { status: ServerStatus }) {
-  return (
-    <span
-      className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ring-1 ring-inset ${statusStyles[status]}`}
-    >
-      <span
-        className={`h-1.5 w-1.5 rounded-full ${
-          status === "ONLINE"
-            ? "bg-emerald-500"
-            : status === "DEGRADED"
-              ? "bg-amber-500"
-              : status === "OFFLINE"
-                ? "bg-red-500"
-                : "bg-slate-400"
-        }`}
-      />
-      {statusOptions.find((option) => option.value === status)?.label ||
-        status}
-    </span>
-  );
-}
-
-function SummaryCard({
-  title,
-  value,
-  description,
-  icon: Icon,
-  iconColor,
-}: {
-  title: string;
-  value: number;
-  description: string;
-  icon: React.ElementType;
-  iconColor: string;
-}) {
-  return (
-    <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="flex items-start justify-between">
-        <div>
-          <p className="text-sm font-medium text-slate-500">{title}</p>
-          <p className="mt-2 text-3xl font-semibold tracking-tight text-slate-900">
-            {value}
-          </p>
-          <p className="mt-1 text-xs text-slate-400">{description}</p>
-        </div>
-        <div className={`rounded-xl p-3 ${iconColor}`}>
-          <Icon size={21} />
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export default function ServersPage() {
   const [servers, setServers] = useState<ServerRecord[]>([]);
   const [environments, setEnvironments] = useState<Environment[]>([]);
@@ -138,6 +95,7 @@ export default function ServersPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [role, setRole] = useState<UserRole | null>(null);
 
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("ALL");
@@ -157,6 +115,9 @@ export default function ServersPage() {
   const [storageGb, setStorageGb] = useState("40");
   const [status, setStatus] = useState<ServerStatus>("ONLINE");
 
+  const canManage = canManageResources(role);
+  const canDelete = canDeleteResources(role);
+
   const loadData = useCallback(async () => {
     try {
       const [serverResult, environmentResult] = await Promise.all([
@@ -167,9 +128,11 @@ export default function ServersPage() {
       setError("");
       setServers(serverResult.data);
       setEnvironments(environmentResult.data);
-    } catch {
+    } catch (err) {
       setError(
-        "Could not load servers or environments. Please sign in again."
+        err instanceof Error
+          ? err.message
+          : "Could not load servers or environments."
       );
     } finally {
       setLoading(false);
@@ -177,39 +140,37 @@ export default function ServersPage() {
   }, []);
 
   useEffect(() => {
+    setRole(getStoredUser()?.role ?? null);
     void loadData();
   }, [loadData]);
 
   const counts = useMemo(
     () => ({
       total: servers.length,
-      online: servers.filter((server) => server.status === "ONLINE").length,
-      degraded: servers.filter((server) => server.status === "DEGRADED")
-        .length,
-      offline: servers.filter((server) => server.status === "OFFLINE").length,
+      online: servers.filter((s) => s.status === "ONLINE").length,
+      degraded: servers.filter((s) => s.status === "DEGRADED").length,
+      offline: servers.filter((s) => s.status === "OFFLINE").length,
     }),
     [servers]
   );
 
   const filteredServers = useMemo(() => {
     const term = search.toLowerCase().trim();
-
     return servers.filter((server) => {
       const matchesSearch =
         !term ||
         [
           server.name,
           server.ipAddress || "",
+          server.hostname || "",
           server.provider,
           server.region,
           server.operatingSystem || "",
           server.environment.name,
           server.environment.project.name,
         ].some((value) => value.toLowerCase().includes(term));
-
       const matchesStatus =
         statusFilter === "ALL" || server.status === statusFilter;
-
       return matchesSearch && matchesStatus;
     });
   }, [servers, search, statusFilter]);
@@ -234,7 +195,6 @@ export default function ServersPage() {
       setError("Create an environment first before adding a server.");
       return;
     }
-
     setError("");
     resetForm();
     setFormOpen(true);
@@ -259,7 +219,6 @@ export default function ServersPage() {
 
   async function handleSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     if (!environmentId) {
       setError("Please select an environment.");
       return;
@@ -298,147 +257,114 @@ export default function ServersPage() {
       setFormOpen(false);
       setEditingId(null);
       await loadData();
-    } catch {
-      setError("Could not save server. Check the information and permissions.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not save server. Check the information and permissions."
+      );
     } finally {
       setSaving(false);
     }
   }
 
   async function handleDelete(server: ServerRecord) {
-    const confirmed = window.confirm(
-      `Are you sure you want to delete ${server.name}?`
-    );
-
-    if (!confirmed) return;
+    if (!window.confirm(`Are you sure you want to delete ${server.name}?`)) {
+      return;
+    }
 
     try {
       setError("");
-
-      await apiRequest(`/api/servers/${server.id}`, {
-        method: "DELETE",
-      });
-
+      await apiRequest(`/api/servers/${server.id}`, { method: "DELETE" });
       await loadData();
-    } catch {
-      setError("Could not delete server. Check your Admin permissions.");
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not delete server. Check your Admin permissions."
+      );
     }
   }
 
   return (
-    <main className="min-h-screen space-y-7 bg-slate-50 p-5 text-slate-900 md:p-8">
-      {/* Page header */}
-      <header className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-        <div>
-          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-slate-400">
-            <span>Infrastructure</span>
-            <span>/</span>
-            <span className="text-slate-600">Servers</span>
-          </div>
+    <PageContainer>
+      <PageHeader
+        icon={Server}
+        title="Servers"
+        description="Manage and monitor your cloud compute inventory."
+        badge={role && !canManage ? <ReadOnlyBadge /> : undefined}
+        actions={
+          canManage ? (
+            <button type="button" onClick={openAddForm} className={BTN_PRIMARY}>
+              <Plus size={17} />
+              Add server
+            </button>
+          ) : undefined
+        }
+      />
 
-          <div className="flex items-center gap-3">
-            <div className="rounded-xl bg-blue-600 p-2.5 text-white shadow-sm shadow-blue-600/20">
-              <Server size={23} />
-            </div>
-            <div>
-              <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
-                Servers
-              </h1>
-              <p className="mt-0.5 text-sm text-slate-500">
-                Manage and monitor your cloud infrastructure.
-              </p>
-            </div>
-          </div>
-        </div>
+      <ErrorBanner message={error} onDismiss={() => setError("")} />
 
-        <button
-          onClick={openAddForm}
-          className="inline-flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
-        >
-          <Plus size={17} />
-          Add server
-        </button>
-      </header>
-
-      {/* Error message */}
-      {error && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <div className="flex items-center gap-2">
-            <AlertTriangle size={17} />
-            <p>{error}</p>
-          </div>
-          <button
-            onClick={() => setError("")}
-            aria-label="Dismiss error"
-            className="rounded-md p-1 hover:bg-red-100"
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {/* Overview cards */}
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <SummaryCard
-          title="Total servers"
-          value={counts.total}
-          description="Registered infrastructure"
+        <StatCard
+          label="Total servers"
+          value={loading ? "—" : counts.total}
+          detail="Registered infrastructure"
           icon={Server}
-          iconColor="bg-blue-50 text-blue-600"
+          iconClass="bg-blue-50 text-blue-600"
         />
-        <SummaryCard
-          title="Online"
-          value={counts.online}
-          description="Operating normally"
+        <StatCard
+          label="Online"
+          value={loading ? "—" : counts.online}
+          detail="Operating normally"
           icon={CheckCircle2}
-          iconColor="bg-emerald-50 text-emerald-600"
+          iconClass="bg-emerald-50 text-emerald-600"
         />
-        <SummaryCard
-          title="Degraded"
-          value={counts.degraded}
-          description="Require attention"
+        <StatCard
+          label="Degraded"
+          value={loading ? "—" : counts.degraded}
+          detail="Require attention"
           icon={Activity}
-          iconColor="bg-amber-50 text-amber-600"
+          iconClass="bg-amber-50 text-amber-600"
         />
-        <SummaryCard
-          title="Offline"
-          value={counts.offline}
-          description="Currently unavailable"
+        <StatCard
+          label="Offline"
+          value={loading ? "—" : counts.offline}
+          detail="Currently unavailable"
           icon={AlertTriangle}
-          iconColor="bg-red-50 text-red-600"
+          iconClass="bg-rose-50 text-rose-600"
         />
       </section>
 
-      {/* Server inventory */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+      <section className={`overflow-hidden ${CARD_CLASS}`}>
         <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-center">
           <div>
-            <h2 className="font-semibold text-slate-900">
+            <h2 className="text-base font-bold text-slate-900">
               Server inventory
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
+            <p className="mt-0.5 text-sm text-slate-500 tabular-nums">
               {filteredServers.length} of {servers.length} servers displayed
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 sm:flex-row">
+          <div className="flex flex-col gap-2.5 sm:flex-row">
             <div className="relative sm:w-64">
               <Search
-                size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                size={16}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Search servers..."
-                className={`${inputClass} pl-9`}
+                className={`${INPUT_CLASS} bg-slate-50 pl-10 focus:bg-white`}
               />
             </div>
 
             <select
               value={statusFilter}
               onChange={(event) => setStatusFilter(event.target.value)}
-              className={`${inputClass} sm:w-40`}
+              className={`${SELECT_CLASS} sm:w-44`}
               aria-label="Filter by status"
             >
               <option value="ALL">All statuses</option>
@@ -452,21 +378,44 @@ export default function ServersPage() {
         </div>
 
         {loading ? (
-          <div className="flex items-center justify-center gap-3 py-20 text-sm text-slate-500">
-            <div className="h-5 w-5 animate-spin rounded-full border-2 border-blue-600 border-t-transparent" />
-            Loading servers...
-          </div>
+          <LoadingState message="Loading servers..." />
+        ) : filteredServers.length === 0 ? (
+          <EmptyState
+            icon={Server}
+            title={
+              search || statusFilter !== "ALL"
+                ? "No matching servers"
+                : "No servers registered"
+            }
+            description={
+              search || statusFilter !== "ALL"
+                ? "Try changing your search or filter."
+                : "Add your first server to get started."
+            }
+            action={
+              !search && statusFilter === "ALL" && canManage ? (
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className={BTN_PRIMARY}
+                >
+                  <Plus size={16} />
+                  Add server
+                </button>
+              ) : undefined
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left text-sm">
-              <thead className="bg-slate-50/80">
-                <tr className="text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <th className="px-5 py-3.5">Server</th>
-                  <th className="px-4 py-3.5">Provider</th>
-                  <th className="px-4 py-3.5">Environment</th>
-                  <th className="px-4 py-3.5">Resources</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
+              <thead className="border-b border-slate-100 bg-slate-50/80">
+                <tr className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                  <th className="px-5 py-3">Server</th>
+                  <th className="px-4 py-3">Provider</th>
+                  <th className="px-4 py-3">Environment</th>
+                  <th className="px-4 py-3">Resources</th>
+                  <th className="px-4 py-3">Status</th>
+                  <th className="px-5 py-3 text-right">Actions</th>
                 </tr>
               </thead>
 
@@ -478,18 +427,18 @@ export default function ServersPage() {
                   >
                     <td className="px-5 py-4">
                       <div className="flex items-center gap-3">
-                        <div className="rounded-lg bg-slate-100 p-2.5 text-slate-600">
-                          <Monitor size={18} />
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-slate-100 text-slate-600">
+                          <Monitor size={17} />
                         </div>
                         <div>
-                          <p className="font-semibold text-slate-800">
+                          <p className="font-semibold text-slate-900">
                             {server.name}
                           </p>
-                          <p className="mt-1 text-xs text-slate-500">
+                          <p className="mt-0.5 font-mono text-xs text-slate-500">
                             {server.ipAddress || server.hostname || "No address"}
                           </p>
                           {server.operatingSystem && (
-                            <p className="mt-0.5 text-xs text-slate-400">
+                            <p className="mt-0.5 text-[11px] text-slate-400">
                               {server.operatingSystem}
                             </p>
                           )}
@@ -499,12 +448,12 @@ export default function ServersPage() {
 
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-2">
-                        <Cloud size={16} className="text-slate-400" />
+                        <Cloud size={15} className="text-slate-400" />
                         <div>
-                          <p className="font-medium text-slate-700">
+                          <p className="font-medium text-slate-800">
                             {server.provider}
                           </p>
-                          <p className="mt-0.5 flex items-center gap-1 text-xs text-slate-400">
+                          <p className="mt-0.5 flex items-center gap-1 font-mono text-xs text-slate-400">
                             <MapPin size={11} />
                             {server.region}
                           </p>
@@ -514,9 +463,9 @@ export default function ServersPage() {
 
                     <td className="px-4 py-4">
                       <div className="flex items-center gap-2">
-                        <Layers size={16} className="text-slate-400" />
+                        <Layers size={15} className="text-slate-400" />
                         <div>
-                          <p className="font-medium text-slate-700">
+                          <p className="font-medium text-slate-800">
                             {server.environment.name}
                           </p>
                           <p className="mt-0.5 text-xs text-slate-400">
@@ -527,16 +476,16 @@ export default function ServersPage() {
                     </td>
 
                     <td className="px-4 py-4">
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-600">
-                        <span className="flex items-center gap-1">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-xs text-slate-600 tabular-nums">
+                        <span className="inline-flex items-center gap-1">
                           <Cpu size={13} className="text-slate-400" />
                           {server.cpuCores} vCPU
                         </span>
-                        <span className="flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1">
                           <MemoryStick size={13} className="text-slate-400" />
                           {server.ramGb} GB
                         </span>
-                        <span className="flex items-center gap-1">
+                        <span className="inline-flex items-center gap-1">
                           <HardDrive size={13} className="text-slate-400" />
                           {server.storageGb} GB
                         </span>
@@ -549,99 +498,63 @@ export default function ServersPage() {
 
                     <td className="px-5 py-4">
                       <div className="flex justify-end gap-1">
-                        <button
-                          onClick={() => openEditForm(server)}
-                          title="Edit server"
-                          aria-label={`Edit ${server.name}`}
-                          className="rounded-lg p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600"
-                        >
-                          <Pencil size={16} />
-                        </button>
-                        <button
-                          onClick={() => handleDelete(server)}
-                          title="Delete server"
-                          aria-label={`Delete ${server.name}`}
-                          className="rounded-lg p-2 text-slate-500 transition hover:bg-red-50 hover:text-red-600"
-                        >
-                          <Trash2 size={16} />
-                        </button>
+                        {canManage && (
+                          <button
+                            type="button"
+                            onClick={() => openEditForm(server)}
+                            title="Edit server"
+                            aria-label={`Edit ${server.name}`}
+                            className="rounded-lg p-2 text-slate-500 transition hover:bg-blue-50 hover:text-blue-600"
+                          >
+                            <Pencil size={15} />
+                          </button>
+                        )}
+                        {canDelete && (
+                          <button
+                            type="button"
+                            onClick={() => void handleDelete(server)}
+                            title="Delete server"
+                            aria-label={`Delete ${server.name}`}
+                            className="rounded-lg p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                        {!canManage && !canDelete && (
+                          <span className="text-xs text-slate-400">
+                            Read only
+                          </span>
+                        )}
                       </div>
                     </td>
                   </tr>
                 ))}
-
-                {filteredServers.length === 0 && (
-                  <tr>
-                    <td colSpan={6} className="px-5 py-16 text-center">
-                      <div className="mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-slate-100 text-slate-400">
-                        <Server size={23} />
-                      </div>
-                      <p className="font-medium text-slate-700">
-                        {search || statusFilter !== "ALL"
-                          ? "No matching servers"
-                          : "No servers registered"}
-                      </p>
-                      <p className="mt-1 text-sm text-slate-400">
-                        {search || statusFilter !== "ALL"
-                          ? "Try changing your search or filter."
-                          : "Add your first server to get started."}
-                      </p>
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
         )}
-
-        <div className="flex flex-col justify-between gap-2 border-t border-slate-100 bg-slate-50/50 px-5 py-3 text-xs text-slate-400 sm:flex-row">
-          <span>CloudOps Manager · Server management</span>
-          <span>Connected to backend API</span>
-        </div>
       </section>
 
-      {/* Add / Edit modal */}
       {formOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-slate-950/50 p-4 backdrop-blur-sm">
-          <form
-            onSubmit={handleSave}
-            className="my-auto w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
-              <div className="flex items-center gap-3">
-                <div className="rounded-lg bg-blue-50 p-2.5 text-blue-600">
-                  <Server size={20} />
-                </div>
-                <div>
-                  <h2 className="font-semibold text-slate-900">
-                    {editingId ? "Edit server" : "Add new server"}
-                  </h2>
-                  <p className="mt-0.5 text-xs text-slate-500">
-                    Configure your infrastructure details.
-                  </p>
-                </div>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close form"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
+        <Modal
+          title={editingId ? "Edit server" : "Add new server"}
+          subtitle="Configure your infrastructure details."
+          icon={Server}
+          onClose={() => setFormOpen(false)}
+          disabled={saving}
+          maxWidthClass="max-w-2xl"
+        >
+          <form onSubmit={handleSave}>
             <div className="max-h-[65vh] space-y-5 overflow-y-auto p-6">
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
-                  Environment
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  Environment <span className="text-rose-500">*</span>
                 </label>
                 <select
                   required
                   value={environmentId}
                   onChange={(event) => setEnvironmentId(event.target.value)}
-                  className={inputClass}
+                  className={SELECT_CLASS}
                 >
                   <option value="">Select an environment</option>
                   {environments.map((environment) => (
@@ -653,13 +566,13 @@ export default function ServersPage() {
               </div>
 
               <div>
-                <h3 className="mb-3 text-sm font-semibold text-slate-800">
+                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
                   General information
                 </h3>
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                      Server name
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      Server name <span className="text-rose-500">*</span>
                     </label>
                     <input
                       required
@@ -667,63 +580,58 @@ export default function ServersPage() {
                       maxLength={100}
                       value={name}
                       onChange={(event) => setName(event.target.value)}
-                      className={inputClass}
+                      className={INPUT_CLASS}
                       placeholder="web-server-01"
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                      Provider
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      Provider <span className="text-rose-500">*</span>
                     </label>
                     <input
                       required
                       value={provider}
                       onChange={(event) => setProvider(event.target.value)}
-                      className={inputClass}
+                      className={INPUT_CLASS}
                       placeholder="AWS"
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
-                      Region
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
+                      Region <span className="text-rose-500">*</span>
                     </label>
                     <input
                       required
                       value={region}
                       onChange={(event) => setRegion(event.target.value)}
-                      className={inputClass}
+                      className={`${INPUT_CLASS} font-mono`}
                       placeholder="eu-west-1"
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       IP address
                     </label>
                     <input
                       value={ipAddress}
                       onChange={(event) => setIpAddress(event.target.value)}
-                      className={inputClass}
+                      className={`${INPUT_CLASS} font-mono`}
                       placeholder="10.0.1.10"
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Hostname
                     </label>
                     <input
                       value={hostname}
                       onChange={(event) => setHostname(event.target.value)}
-                      className={inputClass}
+                      className={`${INPUT_CLASS} font-mono`}
                       placeholder="server.example.com"
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Operating system
                     </label>
                     <input
@@ -731,20 +639,20 @@ export default function ServersPage() {
                       onChange={(event) =>
                         setOperatingSystem(event.target.value)
                       }
-                      className={inputClass}
-                      placeholder="Red Hat Enterprise Linux 9"
+                      className={INPUT_CLASS}
+                      placeholder="Ubuntu 24.04 LTS"
                     />
                   </div>
                 </div>
               </div>
 
               <div>
-                <h3 className="mb-3 text-sm font-semibold text-slate-800">
+                <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-slate-500">
                   Server capacity
                 </h3>
                 <div className="grid grid-cols-3 gap-3">
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       CPU cores
                     </label>
                     <input
@@ -754,12 +662,11 @@ export default function ServersPage() {
                       max="256"
                       value={cpuCores}
                       onChange={(event) => setCpuCores(event.target.value)}
-                      className={inputClass}
+                      className={`${INPUT_CLASS} font-mono tabular-nums`}
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       RAM (GB)
                     </label>
                     <input
@@ -769,12 +676,11 @@ export default function ServersPage() {
                       max="4096"
                       value={ramGb}
                       onChange={(event) => setRamGb(event.target.value)}
-                      className={inputClass}
+                      className={`${INPUT_CLASS} font-mono tabular-nums`}
                     />
                   </div>
-
                   <div>
-                    <label className="mb-1.5 block text-xs font-medium text-slate-600">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600">
                       Storage (GB)
                     </label>
                     <input
@@ -784,14 +690,14 @@ export default function ServersPage() {
                       max="100000"
                       value={storageGb}
                       onChange={(event) => setStorageGb(event.target.value)}
-                      className={inputClass}
+                      className={`${INPUT_CLASS} font-mono tabular-nums`}
                     />
                   </div>
                 </div>
               </div>
 
               <div>
-                <label className="mb-1.5 block text-sm font-medium text-slate-700">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                   Server status
                 </label>
                 <select
@@ -799,7 +705,7 @@ export default function ServersPage() {
                   onChange={(event) =>
                     setStatus(event.target.value as ServerStatus)
                   }
-                  className={inputClass}
+                  className={SELECT_CLASS}
                 >
                   {statusOptions.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -810,31 +716,26 @@ export default function ServersPage() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
+            <div className="flex justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
                 disabled={saving}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50"
+                className={BTN_SECONDARY}
               >
                 Cancel
               </button>
-
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
-              >
+              <button type="submit" disabled={saving} className={BTN_PRIMARY}>
                 {saving
                   ? "Saving..."
                   : editingId
                     ? "Save changes"
-                    : "Create server"}
+                    : "Add server"}
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
-    </main>
+    </PageContainer>
   );
 }

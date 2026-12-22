@@ -1,22 +1,36 @@
-
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Layers,
-  Plus,
-  Search,
-  Pencil,
-  X,
-  CalendarDays,
-  Server,
-  FolderKanban,
   Code2,
   FlaskConical,
+  FolderKanban,
+  Layers,
+  Pencil,
+  Plus,
   Rocket,
+  Search,
+  Server,
   TestTube2,
 } from "lucide-react";
 import { apiRequest } from "@/lib/api";
+import { canManageResources, getStoredUser, type UserRole } from "@/lib/auth";
+import {
+  BTN_PRIMARY,
+  BTN_SECONDARY,
+  CARD_CLASS,
+  EmptyState,
+  EnvironmentTypeBadge,
+  ErrorBanner,
+  INPUT_CLASS,
+  LoadingState,
+  Modal,
+  PageContainer,
+  PageHeader,
+  ReadOnlyBadge,
+  SELECT_CLASS,
+  StatCard,
+} from "@/components/ui";
 
 type Project = {
   id: string;
@@ -43,49 +57,12 @@ type ApiResponse<T> = {
   };
 };
 
-const inputClass =
-  "w-full rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10";
-
-const environmentStyles: Record<
-  string,
-  { color: string; bg: string; icon: typeof Code2; label: string }
-> = {
-  DEVELOPMENT: {
-    color: "text-blue-700",
-    bg: "bg-blue-50",
-    icon: Code2,
-    label: "Development",
-  },
-  STAGING: {
-    color: "text-amber-700",
-    bg: "bg-amber-50",
-    icon: FlaskConical,
-    label: "Staging",
-  },
-  PRODUCTION: {
-    color: "text-emerald-700",
-    bg: "bg-emerald-50",
-    icon: Rocket,
-    label: "Production",
-  },
-  TESTING: {
-    color: "text-violet-700",
-    bg: "bg-violet-50",
-    icon: TestTube2,
-    label: "Testing",
-  },
+const envIcons: Record<string, { color: string; bg: string; icon: typeof Code2 }> = {
+  DEVELOPMENT: { color: "text-blue-600", bg: "bg-blue-50", icon: Code2 },
+  STAGING: { color: "text-amber-600", bg: "bg-amber-50", icon: FlaskConical },
+  PRODUCTION: { color: "text-emerald-600", bg: "bg-emerald-50", icon: Rocket },
+  TESTING: { color: "text-violet-600", bg: "bg-violet-50", icon: TestTube2 },
 };
-
-function getEnvironmentStyle(type: string) {
-  return (
-    environmentStyles[type] || {
-      color: "text-slate-700",
-      bg: "bg-slate-100",
-      icon: Layers,
-      label: type,
-    }
-  );
-}
 
 export default function EnvironmentsPage() {
   const [environments, setEnvironments] = useState<Environment[]>([]);
@@ -95,6 +72,7 @@ export default function EnvironmentsPage() {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [typeFilter, setTypeFilter] = useState("ALL");
+  const [role, setRole] = useState<UserRole | null>(null);
 
   const [name, setName] = useState("");
   const [type, setType] = useState("DEVELOPMENT");
@@ -102,21 +80,23 @@ export default function EnvironmentsPage() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
 
+  const canManage = canManageResources(role);
+
   const loadData = useCallback(async () => {
     try {
       const [environmentResult, projectResult] = await Promise.all([
-        apiRequest<ApiResponse<Environment>>(
-          "/api/environments?limit=100"
-        ),
+        apiRequest<ApiResponse<Environment>>("/api/environments?limit=100"),
         apiRequest<ApiResponse<Project>>("/api/projects?limit=100"),
       ]);
 
       setError("");
       setEnvironments(environmentResult.data);
       setProjects(projectResult.data);
-    } catch {
+    } catch (err) {
       setError(
-        "Could not load environments or projects. Please sign in again."
+        err instanceof Error
+          ? err.message
+          : "Could not load environments or projects."
       );
     } finally {
       setLoading(false);
@@ -124,37 +104,33 @@ export default function EnvironmentsPage() {
   }, []);
 
   useEffect(() => {
-    loadData();
+    setRole(getStoredUser()?.role ?? null);
+    void loadData();
   }, [loadData]);
 
   const filteredEnvironments = useMemo(() => {
     const query = search.toLowerCase().trim();
-
     return environments.filter((environment) => {
       const matchesSearch =
         !query ||
         environment.name.toLowerCase().includes(query) ||
         environment.type.toLowerCase().includes(query) ||
         (environment.project?.name || "").toLowerCase().includes(query);
-
       const matchesType =
         typeFilter === "ALL" || environment.type === typeFilter;
-
       return matchesSearch && matchesType;
     });
   }, [environments, search, typeFilter]);
 
   const totalServers = environments.reduce(
-    (sum, environment) => sum + (environment._count?.servers ?? 0),
+    (sum, env) => sum + (env._count?.servers ?? 0),
     0
   );
-
   const productionCount = environments.filter(
-    (environment) => environment.type === "PRODUCTION"
+    (env) => env.type === "PRODUCTION"
   ).length;
-
   const developmentCount = environments.filter(
-    (environment) => environment.type === "DEVELOPMENT"
+    (env) => env.type === "DEVELOPMENT"
   ).length;
 
   function openAddForm() {
@@ -177,7 +153,6 @@ export default function EnvironmentsPage() {
 
   async function handleSave(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-
     if (!projectId) {
       setError("Please select a project.");
       return;
@@ -187,11 +162,7 @@ export default function EnvironmentsPage() {
     setError("");
 
     try {
-      const body = JSON.stringify({
-        name,
-        type,
-        projectId,
-      });
+      const body = JSON.stringify({ name: name.trim(), type, projectId });
 
       if (editingId) {
         await apiRequest(`/api/environments/${editingId}`, {
@@ -208,9 +179,9 @@ export default function EnvironmentsPage() {
       setFormOpen(false);
       setEditingId(null);
       await loadData();
-    } catch {
+    } catch (err) {
       setError(
-        "Could not save environment. Check your permissions or input."
+        err instanceof Error ? err.message : "Could not save environment."
       );
     } finally {
       setSaving(false);
@@ -218,162 +189,95 @@ export default function EnvironmentsPage() {
   }
 
   return (
-    <main className="min-h-screen bg-[#f8fafc] p-5 text-slate-900 md:p-8">
-      {/* Header */}
-      <div className="mb-8">
-        <div className="mb-5 flex items-center gap-2 text-sm text-slate-400">
-          <span>Workspace</span>
-          <span>/</span>
-          <span className="font-medium text-slate-600">
-            Environments
-          </span>
-        </div>
+    <PageContainer>
+      <PageHeader
+        icon={Layers}
+        title="Environments"
+        description="Manage development, staging, testing, and production environments."
+        iconClass="bg-indigo-50 text-indigo-600 ring-1 ring-inset ring-indigo-600/10"
+        badge={role && !canManage ? <ReadOnlyBadge /> : undefined}
+        actions={
+          canManage ? (
+            <button
+              type="button"
+              onClick={openAddForm}
+              disabled={projects.length === 0}
+              className={BTN_PRIMARY}
+            >
+              <Plus size={17} />
+              New environment
+            </button>
+          ) : undefined
+        }
+      />
 
-        <div className="flex flex-col justify-between gap-5 sm:flex-row sm:items-center">
-          <div className="flex items-center gap-3">
-            <div className="rounded-2xl bg-blue-50 p-3 text-blue-600">
-              <Layers size={25} />
-            </div>
-            <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-                Environments
-              </h1>
-              <p className="mt-1 text-sm text-slate-500">
-                Manage development, staging, testing, and production environments.
-              </p>
-            </div>
-          </div>
+      <ErrorBanner message={error} onDismiss={() => setError("")} />
 
-          <button
-            onClick={openAddForm}
-            disabled={projects.length === 0}
-            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3 text-sm font-semibold text-white shadow-sm shadow-blue-600/20 transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Plus size={18} />
-            New environment
-          </button>
-        </div>
-      </div>
-
-      {/* Error */}
-      {error && (
-        <div className="mb-6 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
-          <span>{error}</span>
-          <button onClick={() => setError("")} aria-label="Dismiss error">
-            <X size={17} />
-          </button>
-        </div>
-      )}
-
-      {/* Statistics */}
-      <section className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Total environments
-              </p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">
-                {loading ? "—" : environments.length}
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Across all projects
-              </p>
-            </div>
-            <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
-              <Layers size={22} />
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Production
-              </p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">
-                {loading ? "—" : productionCount}
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Production environments
-              </p>
-            </div>
-            <div className="rounded-xl bg-emerald-50 p-3 text-emerald-600">
-              <Rocket size={22} />
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Development
-              </p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">
-                {loading ? "—" : developmentCount}
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Development environments
-              </p>
-            </div>
-            <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
-              <Code2 size={22} />
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-sm font-medium text-slate-500">
-                Connected servers
-              </p>
-              <p className="mt-2 text-3xl font-bold text-slate-900">
-                {loading ? "—" : totalServers}
-              </p>
-              <p className="mt-1 text-xs text-slate-400">
-                Across all environments
-              </p>
-            </div>
-            <div className="rounded-xl bg-violet-50 p-3 text-violet-600">
-              <Server size={22} />
-            </div>
-          </div>
-        </div>
+      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <StatCard
+          label="Total environments"
+          value={loading ? "—" : environments.length}
+          detail="Across all projects"
+          icon={Layers}
+          iconClass="bg-blue-50 text-blue-600"
+        />
+        <StatCard
+          label="Production"
+          value={loading ? "—" : productionCount}
+          detail="Production environments"
+          icon={Rocket}
+          iconClass="bg-emerald-50 text-emerald-600"
+        />
+        <StatCard
+          label="Development"
+          value={loading ? "—" : developmentCount}
+          detail="Development environments"
+          icon={Code2}
+          iconClass="bg-indigo-50 text-indigo-600"
+        />
+        <StatCard
+          label="Connected servers"
+          value={loading ? "—" : totalServers}
+          detail="Across all environments"
+          icon={Server}
+          iconClass="bg-violet-50 text-violet-600"
+        />
       </section>
 
-      {/* Environment list */}
-      <section className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-        <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5">
+      <section className={`overflow-hidden ${CARD_CLASS}`}>
+        <div className="flex flex-col justify-between gap-4 border-b border-slate-100 p-5 lg:flex-row lg:items-center">
           <div>
-            <h2 className="font-semibold text-slate-900">
+            <h2 className="text-base font-bold text-slate-900">
               All environments
             </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {filteredEnvironments.length} environments found
+            <p className="mt-0.5 text-sm text-slate-500 tabular-nums">
+              {filteredEnvironments.length}{" "}
+              {filteredEnvironments.length === 1
+                ? "environment"
+                : "environments"}{" "}
+              found
             </p>
           </div>
 
-          <div className="flex flex-col gap-3 md:flex-row">
-            <div className="relative flex-1">
+          <div className="flex flex-col gap-2.5 sm:flex-row">
+            <div className="relative sm:w-64">
               <Search
-                size={17}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                size={16}
+                className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search environments or projects..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm outline-none transition focus:border-blue-400 focus:bg-white"
+                placeholder="Search environments..."
+                className={`${INPUT_CLASS} bg-slate-50 pl-10 focus:bg-white`}
               />
             </div>
 
             <select
               value={typeFilter}
               onChange={(event) => setTypeFilter(event.target.value)}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm text-slate-600 outline-none focus:border-blue-400"
+              aria-label="Filter by environment type"
+              className={`${SELECT_CLASS} sm:w-44`}
             >
               <option value="ALL">All types</option>
               <option value="DEVELOPMENT">Development</option>
@@ -385,108 +289,105 @@ export default function EnvironmentsPage() {
         </div>
 
         {loading ? (
-          <div className="py-20 text-center">
-            <div className="mx-auto mb-3 h-8 w-8 animate-spin rounded-full border-2 border-slate-200 border-t-blue-600" />
-            <p className="text-sm text-slate-500">
-              Loading environments...
-            </p>
-          </div>
+          <LoadingState message="Loading environments..." />
         ) : filteredEnvironments.length === 0 ? (
-          <div className="px-5 py-20 text-center">
-            <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-slate-100 text-slate-400">
-              <Layers size={26} />
-            </div>
-            <h3 className="font-semibold text-slate-800">
-              {search || typeFilter !== "ALL"
+          <EmptyState
+            icon={Layers}
+            title={
+              search || typeFilter !== "ALL"
                 ? "No matching environments"
-                : "No environments yet"}
-            </h3>
-            <p className="mx-auto mt-2 max-w-sm text-sm text-slate-500">
-              {search || typeFilter !== "ALL"
+                : "No environments yet"
+            }
+            description={
+              search || typeFilter !== "ALL"
                 ? "Try changing your search or filter."
-                : "Create an environment to organize your project's infrastructure."}
-            </p>
-            {!search && typeFilter === "ALL" && projects.length > 0 && (
-              <button
-                onClick={openAddForm}
-                className="mt-5 inline-flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-700"
-              >
-                <Plus size={17} />
-                Create environment
-              </button>
-            )}
-          </div>
+                : "Create an environment to organize your project's infrastructure."
+            }
+            action={
+              !search &&
+              typeFilter === "ALL" &&
+              canManage &&
+              projects.length > 0 ? (
+                <button
+                  type="button"
+                  onClick={openAddForm}
+                  className={BTN_PRIMARY}
+                >
+                  <Plus size={16} />
+                  Create environment
+                </button>
+              ) : undefined
+            }
+          />
         ) : (
           <div className="grid grid-cols-1 gap-4 p-5 lg:grid-cols-2">
             {filteredEnvironments.map((environment) => {
-              const style = getEnvironmentStyle(environment.type);
-              const TypeIcon = style.icon;
+              const iconStyle = envIcons[environment.type] || {
+                color: "text-slate-600",
+                bg: "bg-slate-100",
+                icon: Layers,
+              };
+              const TypeIcon = iconStyle.icon;
 
               return (
                 <article
                   key={environment.id}
-                  className="group rounded-2xl border border-slate-200 bg-white p-5 transition hover:border-blue-200 hover:shadow-md hover:shadow-slate-200/50"
+                  className="rounded-2xl border border-slate-200/80 bg-white p-5 transition hover:border-blue-200 hover:shadow-md hover:shadow-slate-200/60"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
                       <div
-                        className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl ${style.bg} ${style.color}`}
+                        className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${iconStyle.bg} ${iconStyle.color}`}
                       >
-                        <TypeIcon size={21} />
+                        <TypeIcon size={20} />
                       </div>
                       <div className="min-w-0">
                         <h3 className="truncate font-semibold text-slate-900">
                           {environment.name}
                         </h3>
-                        <p className="mt-0.5 text-xs text-slate-400">
-                          Environment
+                        <p className="text-xs text-slate-400">
+                          Project environment
                         </p>
                       </div>
                     </div>
 
-                    <span
-                      className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-semibold ${style.bg} ${style.color}`}
-                    >
-                      {style.label}
-                    </span>
+                    <EnvironmentTypeBadge type={environment.type} />
                   </div>
 
-                  <div className="mt-5 grid grid-cols-2 gap-3">
-                    <div className="rounded-xl bg-slate-50 p-3">
-                      <div className="flex items-center gap-2 text-xs text-slate-400">
-                        <FolderKanban size={14} />
+                  <div className="mt-4 grid grid-cols-2 gap-3">
+                    <div className="rounded-xl bg-slate-50/80 p-3">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                        <FolderKanban size={13} />
                         Project
                       </div>
-                      <p className="mt-2 truncate text-sm font-semibold text-slate-700">
+                      <p className="mt-1.5 truncate text-sm font-semibold text-slate-800">
                         {environment.project?.name || "—"}
                       </p>
                     </div>
 
-                    <div className="rounded-xl bg-slate-50 p-3">
-                      <div className="flex items-center gap-2 text-xs text-slate-400">
-                        <Server size={14} />
+                    <div className="rounded-xl bg-slate-50/80 p-3">
+                      <div className="flex items-center gap-1.5 text-xs text-slate-400">
+                        <Server size={13} />
                         Servers
                       </div>
-                      <p className="mt-2 text-sm font-semibold text-slate-700">
+                      <p className="mt-1.5 font-mono text-sm font-semibold text-slate-800 tabular-nums">
                         {environment._count?.servers ?? 0}
                       </p>
                     </div>
                   </div>
 
-                  <div className="mt-5 flex items-center justify-between border-t border-slate-100 pt-4">
-                    <div className="flex items-center gap-2 text-xs text-slate-400">
-                      <CalendarDays size={14} />
-                      Project environment
+                  {canManage && (
+                    <div className="mt-4 flex justify-end border-t border-slate-100 pt-3">
+                      <button
+                        type="button"
+                        onClick={() => openEditForm(environment)}
+                        className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
+                      >
+                        <Pencil size={13} />
+                        Edit
+                      </button>
                     </div>
-
-                    <button
-                      onClick={() => openEditForm(environment)}
-                      className="inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold text-slate-600 transition hover:bg-blue-50 hover:text-blue-600"
-                    >
-                      <Pencil size={14} />
-                      Edit
-                    </button>
-                  </div>
+                  )}
                 </article>
               );
             })}
@@ -494,43 +395,23 @@ export default function EnvironmentsPage() {
         )}
       </section>
 
-      <p className="mt-5 text-xs text-slate-400">
-        CloudOps Manager · Connected to backend API
-      </p>
-
-      {/* Create / Edit modal */}
       {formOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4 backdrop-blur-sm">
-          <form
-            onSubmit={handleSave}
-            className="w-full max-w-lg overflow-hidden rounded-2xl bg-white shadow-2xl"
-          >
-            <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5">
+        <Modal
+          title={editingId ? "Edit environment" : "Create environment"}
+          subtitle={
+            editingId
+              ? "Update your environment configuration."
+              : "Add a new environment to a project."
+          }
+          icon={Layers}
+          onClose={() => setFormOpen(false)}
+          disabled={saving}
+        >
+          <form onSubmit={handleSave}>
+            <div className="space-y-4 p-6">
               <div>
-                <h2 className="text-lg font-bold text-slate-900">
-                  {editingId ? "Edit environment" : "Create environment"}
-                </h2>
-                <p className="mt-1 text-sm text-slate-500">
-                  {editingId
-                    ? "Update your environment configuration."
-                    : "Add a new environment to a project."}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setFormOpen(false)}
-                className="rounded-lg p-2 text-slate-400 transition hover:bg-slate-100 hover:text-slate-700"
-                aria-label="Close modal"
-              >
-                <X size={20} />
-              </button>
-            </div>
-
-            <div className="space-y-5 p-6">
-              <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Environment name <span className="text-red-500">*</span>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  Environment name <span className="text-rose-500">*</span>
                 </label>
                 <input
                   required
@@ -538,19 +419,19 @@ export default function EnvironmentsPage() {
                   maxLength={100}
                   value={name}
                   onChange={(event) => setName(event.target.value)}
-                  className={inputClass}
+                  className={INPUT_CLASS}
                   placeholder="e.g. Production"
                 />
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
                   Environment type
                 </label>
                 <select
                   value={type}
                   onChange={(event) => setType(event.target.value)}
-                  className={inputClass}
+                  className={SELECT_CLASS}
                 >
                   <option value="DEVELOPMENT">Development</option>
                   <option value="STAGING">Staging</option>
@@ -560,14 +441,14 @@ export default function EnvironmentsPage() {
               </div>
 
               <div>
-                <label className="mb-2 block text-sm font-semibold text-slate-700">
-                  Project <span className="text-red-500">*</span>
+                <label className="mb-1.5 block text-sm font-semibold text-slate-700">
+                  Project <span className="text-rose-500">*</span>
                 </label>
                 <select
                   required
                   value={projectId}
                   onChange={(event) => setProjectId(event.target.value)}
-                  className={inputClass}
+                  className={SELECT_CLASS}
                 >
                   <option value="">Select a project</option>
                   {projects.map((project) => (
@@ -579,19 +460,16 @@ export default function EnvironmentsPage() {
               </div>
             </div>
 
-            <div className="flex justify-end gap-3 border-t border-slate-100 bg-slate-50 px-6 py-4">
+            <div className="flex justify-end gap-2.5 border-t border-slate-100 bg-slate-50/70 px-6 py-4">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition hover:bg-slate-100"
+                disabled={saving}
+                className={BTN_SECONDARY}
               >
                 Cancel
               </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-xl bg-blue-600 px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
-              >
+              <button type="submit" disabled={saving} className={BTN_PRIMARY}>
                 {saving
                   ? "Saving..."
                   : editingId
@@ -600,8 +478,8 @@ export default function EnvironmentsPage() {
               </button>
             </div>
           </form>
-        </div>
+        </Modal>
       )}
-    </main>
+    </PageContainer>
   );
 }

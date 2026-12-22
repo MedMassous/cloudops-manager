@@ -1,4 +1,3 @@
-
 "use client";
 
 import { useEffect, useState } from "react";
@@ -11,18 +10,20 @@ import {
   Settings,
   ShieldCheck,
 } from "lucide-react";
-
-type Preferences = {
-  monitoring: boolean;
-  alerting: boolean;
-  environment: string;
-};
-
-const DEFAULT_PREFERENCES: Preferences = {
-  monitoring: true,
-  alerting: true,
-  environment: "Development",
-};
+import {
+  DEFAULT_WORKSPACE_SETTINGS,
+  getStoredSettings,
+  saveStoredSettings,
+  type WorkspaceEnvironment,
+  type WorkspaceSettings,
+} from "@/lib/auth";
+import {
+  CARD_CLASS,
+  EnvironmentTypeBadge,
+  PageContainer,
+  PageHeader,
+  SELECT_CLASS,
+} from "@/components/ui";
 
 function SettingRow({
   icon: Icon,
@@ -42,13 +43,15 @@ function SettingRow({
   return (
     <div className="flex items-center justify-between gap-4 py-5">
       <div className="flex min-w-0 items-center gap-4">
-        <div className={`shrink-0 rounded-xl p-3 ${color}`}>
-          <Icon size={21} />
+        <div
+          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${color}`}
+        >
+          <Icon size={20} />
         </div>
 
         <div>
-          <p className="font-semibold text-slate-900">{title}</p>
-          <p className="mt-1 text-sm text-slate-500">{description}</p>
+          <p className="text-sm font-semibold text-slate-900">{title}</p>
+          <p className="mt-0.5 text-sm text-slate-500">{description}</p>
         </div>
       </div>
 
@@ -73,84 +76,43 @@ function SettingRow({
 }
 
 export default function SettingsPage() {
-  const [preferences, setPreferences] = useState<Preferences>(
-    DEFAULT_PREFERENCES
+  const [preferences, setPreferences] = useState<WorkspaceSettings>(
+    DEFAULT_WORKSPACE_SETTINGS
   );
   const [loaded, setLoaded] = useState(false);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("cloudopsSettings");
-
-      if (saved) {
-        const parsed = JSON.parse(saved);
-
-        setPreferences({
-          monitoring:
-            typeof parsed.monitoring === "boolean"
-              ? parsed.monitoring
-              : DEFAULT_PREFERENCES.monitoring,
-          alerting:
-            typeof parsed.alerting === "boolean"
-              ? parsed.alerting
-              : DEFAULT_PREFERENCES.alerting,
-          environment: ["Development", "Staging", "Production"].includes(
-            parsed.environment
-          )
-            ? parsed.environment
-            : DEFAULT_PREFERENCES.environment,
-        });
-      }
-    } catch {
-      setPreferences(DEFAULT_PREFERENCES);
-    }
-
+    setPreferences(getStoredSettings());
     setLoaded(true);
   }, []);
 
-  useEffect(() => {
-    if (!loaded) return;
-
-    localStorage.setItem("cloudopsSettings", JSON.stringify(preferences));
-  }, [preferences, loaded]);
-
-  const updatePreference = (key: "monitoring" | "alerting") => {
-    setPreferences((current) => ({
-      ...current,
-      [key]: !current[key],
-    }));
-  };
+  function updatePreferences(next: WorkspaceSettings) {
+    setPreferences(next);
+    if (loaded) {
+      saveStoredSettings(next);
+    }
+  }
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      {/* Page header */}
-      <div className="flex items-center gap-3">
-        <div className="rounded-xl bg-blue-50 p-3 text-blue-600">
-          <Settings size={23} />
-        </div>
+    <PageContainer className="max-w-4xl">
+      <PageHeader
+        icon={Settings}
+        title="Settings"
+        description="Manage browser-local workspace preferences and labels."
+      />
 
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Settings</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Manage your workspace preferences and application configuration.
-          </p>
-        </div>
-      </div>
-
-      {/* System preferences */}
-      <section className="overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
-        <div className="border-b border-slate-100 px-6 py-5">
-          <div className="flex items-center gap-3">
-            <ShieldCheck size={21} className="text-blue-600" />
-
-            <div>
-              <h2 className="font-semibold text-slate-900">
-                System preferences
-              </h2>
-              <p className="mt-1 text-sm text-slate-500">
-                Configure your monitoring and alerting preferences.
-              </p>
-            </div>
+      <section className={`overflow-hidden ${CARD_CLASS}`}>
+        <div className="flex items-center gap-3 border-b border-slate-100 px-6 py-5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-50 text-blue-600">
+            <ShieldCheck size={19} />
+          </div>
+          <div>
+            <h2 className="text-base font-bold text-slate-900">
+              System preferences
+            </h2>
+            <p className="text-sm text-slate-500">
+              Configure your monitoring and alerting UI indicators.
+            </p>
           </div>
         </div>
 
@@ -158,58 +120,69 @@ export default function SettingsPage() {
           <SettingRow
             icon={Activity}
             title="Monitoring"
-            description="Enable infrastructure metric collection preference."
+            description="Show infrastructure metric collection preference as active."
             enabled={preferences.monitoring}
-            onChange={() => updatePreference("monitoring")}
+            onChange={() =>
+              updatePreferences({
+                ...preferences,
+                monitoring: !preferences.monitoring,
+              })
+            }
             color="bg-blue-50 text-blue-600"
           />
 
           <SettingRow
             icon={BellRing}
             title="Alerting"
-            description="Enable threshold-based alert generation preference."
+            description="Show threshold-based alert generation preference as active."
             enabled={preferences.alerting}
-            onChange={() => updatePreference("alerting")}
+            onChange={() =>
+              updatePreferences({
+                ...preferences,
+                alerting: !preferences.alerting,
+              })
+            }
             color="bg-amber-50 text-amber-600"
           />
         </div>
       </section>
 
-      {/* Application environment */}
-      <section className="rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="rounded-xl bg-violet-50 p-3 text-violet-600">
-            <Layers size={21} />
+      <section className={`p-6 ${CARD_CLASS}`}>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-50 text-indigo-600">
+              <Layers size={20} />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-slate-900">
+                Application environment label
+              </h2>
+              <p className="text-sm text-slate-500">
+                Updates the workspace environment badge shown in the header.
+              </p>
+            </div>
           </div>
 
-          <div>
-            <h2 className="font-semibold text-slate-900">
-              Application environment
-            </h2>
-            <p className="mt-1 text-sm text-slate-500">
-              Select the environment label for this workspace.
-            </p>
-          </div>
+          <EnvironmentTypeBadge type={preferences.environment} />
         </div>
 
-        <div className="mt-6 max-w-sm">
+        <div className="mt-5 max-w-sm">
           <label
             htmlFor="environment"
-            className="mb-2 block text-sm font-medium text-slate-700"
+            className="mb-1.5 block text-sm font-semibold text-slate-700"
           >
             Environment
           </label>
-
           <select
             id="environment"
             value={preferences.environment}
             onChange={(event) =>
-              setPreferences((current) => ({
-                ...current,
-                environment: event.target.value,
-              }))
+              updatePreferences({
+                ...preferences,
+                environment: event.target.value as WorkspaceEnvironment,
+              })
             }
-            className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2.5 text-sm outline-none transition focus:border-blue-500 focus:ring-2 focus:ring-blue-100"
+            className={SELECT_CLASS}
           >
             <option value="Development">Development</option>
             <option value="Staging">Staging</option>
@@ -217,27 +190,20 @@ export default function SettingsPage() {
           </select>
         </div>
 
-        <div className="mt-5 flex items-start gap-2 rounded-lg bg-blue-50 p-3 text-sm text-blue-700">
-          <Info size={17} className="mt-0.5 shrink-0" />
+        <div className="mt-5 flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 text-sm text-blue-800">
+          <Info size={16} className="mt-0.5 shrink-0 text-blue-600" />
           <p>
-            This is a workspace preference stored locally in your browser.
-            It does not change the actual deployment environment or backend
-            monitoring configuration.
+            Stored locally in your browser. Changing these settings updates the
+            interface immediately but does not modify backend infrastructure or
+            API behavior.
           </p>
         </div>
       </section>
 
-      {/* Save status */}
-      <div className="flex items-center gap-2 rounded-lg border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
-        <Check size={17} />
-        <span>
-          Preferences are saved automatically on this browser.
-        </span>
+      <div className="flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-700">
+        <Check size={16} />
+        <span>Preferences are saved automatically in this browser.</span>
       </div>
-
-      <p className="text-center text-xs text-slate-400">
-        CloudOps Manager · Settings
-      </p>
-    </div>
+    </PageContainer>
   );
 }
