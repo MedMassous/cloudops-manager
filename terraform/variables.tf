@@ -50,3 +50,12 @@ variable "ami_id" {
   description = "Ubuntu 24.04 AMI ID for us-east-1"
   type        = string
 }
+variable "admin_email" {
+  type    = string
+  default = "admin@cloudops.local"
+}
+
+variable "admin_password" {
+  type      = string
+  sensitive = true
+}
