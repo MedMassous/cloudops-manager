@@ -1,6 +1,7 @@
+
 resource "aws_launch_template" "backend" {
   name_prefix   = "${var.project_name}-backend-"
-  image_id      = data.aws_ami.ubuntu.id
+  image_id      = var.ami_id
   instance_type = var.instance_type
 
   iam_instance_profile {
@@ -12,10 +13,12 @@ resource "aws_launch_template" "backend" {
   user_data = base64encode(templatefile(
     "${path.module}/user-data/backend.sh",
     {
-      db_host     = aws_db_instance.main.address
-      db_username = var.db_username
-      db_password = var.db_password
-      db_name     = "cloudops_manager"
+      db_host        = aws_db_instance.main.address
+      db_username    = var.db_username
+      db_password    = var.db_password
+      db_name        = "cloudops_manager"
+      admin_email    = var.admin_email
+      admin_password = var.admin_password
     }
   ))
 
@@ -57,3 +60,4 @@ resource "aws_autoscaling_group" "backend" {
 
   depends_on = [aws_db_instance.main]
 }
+

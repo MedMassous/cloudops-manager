@@ -20,4 +20,6 @@ docker run -d \
   -e FRONTEND_URL="*" \
   -e DATABASE_URL="postgresql://${db_username}:${db_password}@${db_host}:5432/${db_name}?schema=public" \
   -e JWT_SECRET="$(openssl rand -hex 32)" \
+  -e ADMIN_EMAIL="${admin_email}" \
+  -e ADMIN_PASSWORD="${admin_password}" \
   cloudops-backend
