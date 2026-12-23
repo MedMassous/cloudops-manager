@@ -37,3 +37,39 @@ output "private_route_table_id" {
   description = "ID of the private route table."
   value       = aws_route_table.private.id
 }
+
+output "application_security_group_id" {
+  description = "Security group ID to attach to CloudOps Manager application instances."
+  value       = aws_security_group.application.id
+}
+
+output "database_security_group_id" {
+  description = "Security group ID protecting the RDS PostgreSQL instance."
+  value       = aws_security_group.database.id
+}
+
+output "rds_endpoint" {
+  description = "Private DNS endpoint for the RDS PostgreSQL instance."
+  value       = aws_db_instance.postgres.address
+}
+
+output "rds_port" {
+  description = "Port used by the RDS PostgreSQL instance."
+  value       = aws_db_instance.postgres.port
+}
+
+output "rds_database_name" {
+  description = "Initial database name created in RDS."
+  value       = aws_db_instance.postgres.db_name
+}
+
+output "rds_master_username" {
+  description = "Master username for the RDS PostgreSQL instance."
+  value       = aws_db_instance.postgres.username
+}
+
+output "rds_master_password" {
+  description = "Generated RDS master password. Stored in Terraform state; do not expose or commit state."
+  value       = random_password.db_master.result
+  sensitive   = true
+}
