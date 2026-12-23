@@ -1,62 +1,60 @@
-# CloudOps Manager - AWS Networking
+# CloudOps Manager - AWS Networking and Application
 
-This is a separate Terraform root for the new AWS environment. It deliberately has its own state and does not manage or modify the existing EC2 deployment.
+This is a separate Terraform root for the new AWS environment. It deliberately has its own state and does not manage or modify the existing EC2 deployment in the root `terraform/` directory.
 
-## Resources
+## Architecture
 
-- One custom VPC: `10.0.0.0/16`
-- Two public subnets across two available Availability Zones
-- Two private subnets across the same Availability Zones
-- One Internet Gateway
-- One public route table with a default route to the Internet Gateway
-- One private route table with only the VPC-local route
-- Explicit subnet-to-route-table associations
-- VPC DNS support and DNS hostnames
+- One VPC: `10.0.0.0/16`
+- Two public and two private subnets across two Availability Zones
+- Internet Gateway and public/private route tables
+- Public Application Load Balancer (HTTP)
+- EC2 Launch Template using Ubuntu 24.04 and `t3.medium`
+- Auto Scaling Group: minimum 1, desired 1, maximum 2
+- CPU target tracking policy (60% average CPU)
+- Private PostgreSQL 16 RDS instance
+- SSM Parameter Store SecureString parameters for shared application secrets
+- Docker Compose application stack using RDS (no local PostgreSQL container)
 
-No EC2, RDS, load balancer, NAT Gateway, Elastic IP, security group, or paid networking service is created in this phase.
+The existing EC2 deployment in `terraform/` is separate and remains untouched.
 
-## Why there is no NAT Gateway
+## Network and security
 
-The private subnets are reserved for RDS and do not need general internet access. The NAT Gateway is intentionally omitted to avoid its recurring hourly and data-processing charges.
+The ALB accepts public HTTP on port 80. Application instances accept port 80 only from the ALB security group. PostgreSQL port 5432 is accepted only from the application security group.
 
-The public subnets automatically assign public IPv4 addresses to instances launched there. Later, application instances will accept inbound application traffic only from the ALB security group. Their public IPs are for outbound access and are not intended as public application endpoints.
+Application instances are placed in public subnets to obtain outbound internet access without a NAT Gateway. Their public IP addresses are not allowed to receive direct application traffic through the security group. RDS remains private in the private subnets.
+
+This learning environment uses HTTP, not HTTPS. Do not use real credentials or sensitive production data.
+
+## Shared secrets
+
+Terraform generates the RDS password, JWT signing secret, and initial administrator password. It stores the application connection string and shared values as SSM Parameter Store SecureString parameters. EC2 instances retrieve them at boot using the existing `LabInstanceProfile`.
+
+Terraform state contains these secret values. Keep `terraform.tfstate` private, never commit it, and do not share `terraform output -raw rds_master_password` or state contents.
+
+The application uses the same JWT secret and administrator credentials on every Auto Scaling instance. Prisma migrations and the idempotent administrator seed run when each backend container starts.
 
 ## Prerequisites
 
-- An active AWS Academy Learner Lab session.
-- AWS CLI credentials copied from the Learner Lab's AWS Details panel.
-- Terraform 1.10 or newer.
-- AWS CLI configured with the lab-provided temporary credentials.
+- Active AWS Academy Learner Lab session
+- AWS CLI configured with the temporary lab credentials
+- Terraform 1.10 or newer
+- Existing IAM instance profile named `LabInstanceProfile`
+- Existing EC2 key pair named `vockey` in `us-east-1`
 
-Do not put temporary AWS credentials in Terraform files or commit them to Git.
-
-## Verify the account and region first
-
-Run these commands in the same terminal where Terraform will run:
-
-```bash
-aws sts get-caller-identity
-aws ec2 describe-availability-zones --region us-east-1 --state available
-terraform version
-```
-
-Confirm that the AWS account is your Learner Lab account and that the region is `us-east-1`.
-
-Learner Lab permissions and service allowlists can vary by course and lab version. The successful identity check does not guarantee that every later AWS service is permitted.
-
-## Deploy only the networking layer
+## Deploy
 
 From the repository root:
 
 ```bash
 cd terraform/networking
+aws sts get-caller-identity
 terraform init
-terraform fmt -check
+terraform fmt -recursive
 terraform validate
 terraform plan
 ```
 
-Review the plan. It should create only the VPC, subnets, Internet Gateway, route tables, route, and associations described above.
+Review the complete plan carefully. It should add the ALB, launch template, Auto Scaling Group, scaling policy, SSM parameters, and related security group rules while retaining the existing VPC and RDS resources.
 
 Only if the plan is correct:
 
@@ -64,31 +62,20 @@ Only if the plan is correct:
 terraform apply
 ```
 
+Wait for the EC2 instance to finish its first boot and for the ALB target to become healthy. The first boot builds Docker images and can take several minutes.
+
 ## Verify
 
 ```bash
-terraform output
-aws ec2 describe-vpcs --filters "Name=tag:Name,Values=cloudops-manager-vpc" --region us-east-1
-aws ec2 describe-subnets --filters "Name=vpc-id,Values=$(terraform output -raw vpc_id)" --region us-east-1
+terraform output application_url
+aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names cloudops-manager-asg --region us-east-1
+aws elbv2 describe-target-health --target-group-arn "$(aws elbv2 describe-target-groups --names cloudops-manager-app --region us-east-1 --query 'TargetGroups[0].TargetGroupArn' --output text)" --region us-east-1
 ```
 
-Expected network layout:
+Open the URL from `terraform output application_url`.
 
-| Subnet | CIDR | Route |
-|---|---|---|
-| Public A | 10.0.1.0/24 | 0.0.0.0/0 -> Internet Gateway |
-| Public B | 10.0.2.0/24 | 0.0.0.0/0 -> Internet Gateway |
-| Private A | 10.0.11.0/24 | VPC-local only |
-| Private B | 10.0.12.0/24 | VPC-local only |
+## Costs and cleanup
 
-## State isolation and existing deployment
+The ALB, EC2 instances, EBS volumes, RDS, public IPv4 addresses, and data transfer can incur charges. The Auto Scaling Group may run two `t3.medium` instances during CPU scaling. Check the Learner Lab budget and stop or destroy resources when finished.
 
-Terraform state for this layer is local to this directory. Keep the generated `terraform.tfstate` file safe and do not commit it. The existing deployment continues using its own Terraform root and remote state configuration.
-
-Do not run `terraform destroy` from the existing `terraform/` root. Do not change the existing EC2 resources during this phase.
-
-## Cost and cleanup
-
-The VPC, subnets, route tables, route table associations, and Internet Gateway have no hourly resource charge. Data transfer and public IPv4 usage can still incur charges when later resources are launched.
-
-When you intentionally want to remove only this networking layer, first make sure no later resources depend on it, then run `terraform destroy` from this directory and review the plan carefully.
+To remove only this new environment, first review the destroy plan from this directory. RDS has `skip_final_snapshot = true`, so destroying it permanently deletes its database unless a snapshot is created first. Never run Terraform commands from the existing root `terraform/` directory to manage this environment.
