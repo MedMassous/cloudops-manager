@@ -51,3 +51,39 @@ variable "private_subnet_cidrs" {
     error_message = "The private subnet CIDRs must contain private_a and private_b only."
   }
 }
+
+variable "instance_type" {
+  description = "EC2 instance type for CloudOps Manager application instances."
+  type        = string
+  default     = "t3.medium"
+}
+
+variable "key_pair_name" {
+  description = "Existing EC2 key pair name in the target AWS region."
+  type        = string
+  default     = "vockey"
+}
+
+variable "instance_profile_name" {
+  description = "Existing AWS Academy EC2 instance profile."
+  type        = string
+  default     = "LabInstanceProfile"
+}
+
+variable "repository_url" {
+  description = "Git repository URL cloned by application instances."
+  type        = string
+  default     = "https://github.com/MedMassous/cloudops-manager.git"
+}
+
+variable "repository_branch" {
+  description = "Git branch containing the AWS deployment configuration."
+  type        = string
+  default     = "feat/aws-networking"
+}
+
+variable "admin_email" {
+  description = "Email address for the initial CloudOps Manager administrator."
+  type        = string
+  default     = "admin@cloudops.local"
+}
