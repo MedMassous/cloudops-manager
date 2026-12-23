@@ -25,13 +25,17 @@ variable "public_subnet_cidrs" {
   }
 
   validation {
-    condition     = length(var.public_subnet_cidrs) == 2
-    error_message = "Exactly two public subnet CIDR blocks are required."
+    condition = (
+      length(var.public_subnet_cidrs) == 2 &&
+      contains(keys(var.public_subnet_cidrs), "public_a") &&
+      contains(keys(var.public_subnet_cidrs), "public_b")
+    )
+    error_message = "The public subnet CIDRs must contain public_a and public_b only."
   }
 }
 
 variable "private_subnet_cidrs" {
-  description = "CIDR blocks for the two isolated database subnets."
+  description = "CIDR blocks for the two private subnets."
   type        = map(string)
   default = {
     private_a = "10.0.11.0/24"
@@ -39,7 +43,11 @@ variable "private_subnet_cidrs" {
   }
 
   validation {
-    condition     = length(var.private_subnet_cidrs) == 2
-    error_message = "Exactly two private subnet CIDR blocks are required."
+    condition = (
+      length(var.private_subnet_cidrs) == 2 &&
+      contains(keys(var.private_subnet_cidrs), "private_a") &&
+      contains(keys(var.private_subnet_cidrs), "private_b")
+    )
+    error_message = "The private subnet CIDRs must contain private_a and private_b only."
   }
 }
