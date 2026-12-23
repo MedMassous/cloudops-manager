@@ -74,6 +74,21 @@ aws elbv2 describe-target-health --target-group-arn "$(aws elbv2 describe-target
 
 Open the URL from `terraform output application_url`.
 
+The initial administrator email is available with:
+
+```bash
+terraform output -raw initial_admin_email
+```
+
+Retrieve the generated initial administrator password only when needed:
+
+```bash
+terraform output -raw initial_admin_password
+```
+
+Keep that password private. It is also stored as an encrypted SSM parameter and in the local Terraform state.
+
+
 ## Costs and cleanup
 
 The ALB, EC2 instances, EBS volumes, RDS, public IPv4 addresses, and data transfer can incur charges. The Auto Scaling Group may run two `t3.medium` instances during CPU scaling. Check the Learner Lab budget and stop or destroy resources when finished.
