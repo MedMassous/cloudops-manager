@@ -11,7 +11,19 @@ APP_DIR="/opt/cloudops-manager"
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-apt-get install -y ca-certificates curl git awscli
+apt-get install -y ca-certificates curl git unzip
+
+# Install AWS CLI v2 from the official AWS installer.
+case "$(dpkg --print-architecture)" in
+  amd64) AWS_CLI_ARCH="x86_64" ;;
+  arm64) AWS_CLI_ARCH="aarch64" ;;
+  *) echo "Unsupported architecture: $(dpkg --print-architecture)"; exit 1 ;;
+esac
+curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-${AWS_CLI_ARCH}.zip" -o /tmp/awscliv2.zip
+unzip -q /tmp/awscliv2.zip -d /tmp
+/tmp/aws/install
+rm -rf /tmp/aws /tmp/awscliv2.zip
+aws --version
 
 install -m 0755 -d /etc/apt/keyrings
 curl -fsSL "https://download.docker.com/linux/ubuntu/gpg" -o /etc/apt/keyrings/docker.asc
