@@ -43,6 +43,11 @@ output "application_security_group_id" {
   value       = aws_security_group.application.id
 }
 
+output "load_balancer_security_group_id" {
+  description = "Security group ID protecting the public application load balancer."
+  value       = aws_security_group.load_balancer.id
+}
+
 output "database_security_group_id" {
   description = "Security group ID protecting the RDS PostgreSQL instance."
   value       = aws_security_group.database.id
@@ -72,4 +77,19 @@ output "rds_master_password" {
   description = "Generated RDS master password. Stored in Terraform state; do not expose or commit state."
   value       = random_password.db_master.result
   sensitive   = true
+}
+
+output "application_url" {
+  description = "Public HTTP URL for CloudOps Manager through the ALB."
+  value       = "http://${aws_lb.application.dns_name}"
+}
+
+output "application_load_balancer_dns" {
+  description = "DNS name of the public application load balancer."
+  value       = aws_lb.application.dns_name
+}
+
+output "autoscaling_group_name" {
+  description = "Name of the CloudOps Manager Auto Scaling Group."
+  value       = aws_autoscaling_group.application.name
 }
