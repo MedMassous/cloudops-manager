@@ -4,36 +4,49 @@ variable "aws_region" {
   default     = "us-east-1"
 }
 
-variable "vpc_id" {
-  description = "Existing default VPC ID"
+variable "project_name" {
+  description = "Project name used for AWS resources"
   type        = string
-  default     = "vpc-0e4cb04fae6b84828"
+  default     = "cloudops-manager"
 }
 
-variable "subnet_id" {
-  description = "Existing default subnet in us-east-1a"
+variable "environment" {
+  description = "Deployment environment"
   type        = string
-  default     = "subnet-059b83db0ae912dc3"
+  default     = "demo"
 }
 
-variable "key_name" {
-  description = "Existing EC2 SSH key pair"
+variable "vpc_cidr" {
+  description = "VPC CIDR block"
   type        = string
-  default     = "vockey"
+  default     = "10.0.0.0/16"
 }
 
+variable "availability_zones" {
+  description = "Availability zones"
+  type        = list(string)
+  default     = ["us-east-1a", "us-east-1b"]
+}
 variable "instance_type" {
-  description = "EC2 instance type"
-  type        = string
-  default     = "t3.medium"
+  type    = string
+  default = "t3.micro"
 }
 
-variable "allowed_ssh_cidr" {
-  description = "Your public IPv4 address in CIDR notation (for example, 203.0.113.10/32). Do not use 0.0.0.0/0."
-  type        = string
+variable "instance_profile_name" {
+  type    = string
+  default = "LabInstanceProfile"
+}
 
-  validation {
-    condition     = can(cidrnetmask(var.allowed_ssh_cidr)) && var.allowed_ssh_cidr != "0.0.0.0/0"
-    error_message = "Set allowed_ssh_cidr to your public IP with /32. SSH must not be open to the internet."
-  }
+variable "db_username" {
+  type    = string
+  default = "cloudops"
+}
+
+variable "db_password" {
+  type      = string
+  sensitive = true
+}
+variable "ami_id" {
+  description = "Ubuntu 24.04 AMI ID for us-east-1"
+  type        = string
 }
