@@ -93,3 +93,14 @@ output "autoscaling_group_name" {
   description = "Name of the CloudOps Manager Auto Scaling Group."
   value       = aws_autoscaling_group.application.name
 }
+
+output "initial_admin_email" {
+  description = "Email address of the initial CloudOps Manager administrator."
+  value       = var.admin_email
+}
+
+output "initial_admin_password" {
+  description = "Generated initial administrator password. Retrieve only when needed and keep it private."
+  value       = random_password.admin.result
+  sensitive   = true
+}
