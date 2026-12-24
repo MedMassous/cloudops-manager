@@ -2,7 +2,7 @@
 
 A cloud infrastructure management and operations platform built with **Next.js**, **NestJS**, and **PostgreSQL**. It provides a centralized interface for organizing infrastructure resources, monitoring server metrics, managing alerts, and controlling access through role-based permissions.
 
-CloudOps Manager supports local Docker Compose development and an AWS EC2 deployment provisioned with Terraform. The AWS deployment uses EC2 User Data to install Docker, configure secrets, and deploy the application from the repository's `main` branch.
+CloudOps Manager supports local Docker Compose development and an AWS **three-tier** deployment provisioned with Terraform (VPC, public ALB, private Frontend & Backend Auto Scaling Groups, and private RDS PostgreSQL).
 
 ## Features
 
@@ -30,11 +30,11 @@ CloudOps Manager supports local Docker Compose development and an AWS EC2 deploy
 | Authentication | JWT, Passport |
 | API documentation | Swagger / OpenAPI |
 | Containerization | Docker, Docker Compose |
-| Cloud | AWS EC2, VPC, Security Groups, EBS |
+| Cloud | AWS VPC, ALB, EC2 Auto Scaling Groups, RDS PostgreSQL 16, NAT Gateway, Security Groups |
 | Infrastructure as Code | Terraform |
-| Instance bootstrap | Ubuntu 24.04, EC2 User Data |
-| Reverse proxy | Nginx |
-| CI | GitHub Actions (Terraform format, validation, and bootstrap shell syntax checks) |
+| Instance bootstrap | Ubuntu 24.04, EC2 User Data (Docker, swap, NAT wait, health checks) |
+| Reverse proxy | Nginx (local prod Compose) / AWS ALB (three-tier deployment) |
+| CI | GitHub Actions (Terraform format, validation, and user-data shell syntax checks) |
 
 ## Architecture
 
@@ -59,15 +59,23 @@ Nginx (AWS deployment, port 80)
 
 For local development, the frontend and backend are exposed on ports 3000 and 3001 respectively. PostgreSQL is exposed on host port 5433.
 
-### AWS architecture
+### AWS three-tier architecture
 
-![CloudOps Manager AWS Architecture](docs/CloudOps-Manager-AWS-Architecture.png)
+```text
+Internet
+   |
+   v
+Application Load Balancer (Public Subnets, AZ-a & AZ-b, HTTP :80)
+   |
+   +---- "/" ------------------> Frontend ASG (Private Subnets, Next.js :3000)
+   |
+   +---- "/api/*", "/docs*" ---> Backend ASG  (Private Subnets, NestJS  :3001)
+                                       |
+                                       v
+                                 RDS PostgreSQL 16 (Isolated Subnets, :5432)
+```
 
-[View the full-size AWS architecture diagram](docs/CloudOps-Manager-AWS-Architecture.png).
-
-Terraform provisions the EC2 instance and security group. The EC2 User Data script installs Docker, clones this repository's `main` branch, generates application secrets and an initial administrator password, then starts the production Docker Compose stack. Nginx is the public HTTP entry point; PostgreSQL and the application containers are not directly exposed by the EC2 security group.
-
-Terraform state for the application infrastructure is stored in a private, versioned, encrypted S3 bucket with S3 native state locking. A separate bootstrap configuration creates that bucket through the AWS CLI. This avoids an AWS provider S3 bucket read call that the Learner Lab service control policy explicitly denies.
+Terraform provisions the VPC, public/private/isolated subnets across 2 availability zones, NAT Gateway, Application Load Balancer, Frontend & Backend Launch Templates and Auto Scaling Groups (`min: 1, max: 2`, CPU target tracking), layered security groups, and an encrypted private RDS PostgreSQL 16 instance. See [terraform/README.md](terraform/README.md) for the full deployment, troubleshooting, and teardown guide.
 
 ## Role permissions
 
@@ -100,14 +108,21 @@ cloudops-manager/
 ├── nginx/
 │   └── default.conf            # Nginx reverse proxy
 ├── terraform/
-│   ├── bootstrap/              # Creates the remote state S3 bucket
-│   ├── backend.tf              # S3 backend declaration
-│   ├── main.tf                 # EC2 instance
-│   ├── providers.tf            # AWS provider and Terraform version
-│   ├── variables.tf            # Deployment inputs
-│   ├── security.tf             # EC2 security group
-│   ├── outputs.tf              # EC2 connection outputs
-│   └── user-data.sh            # First-boot installation and deployment
+│   ├── versions.tf             # Terraform and AWS provider versions
+│   ├── providers.tf            # AWS provider configuration
+│   ├── variables.tf            # Deployment inputs and validations
+│   ├── terraform.tfvars.example # Sample variables file (never commit real .tfvars)
+│   ├── networking.tf           # VPC, IGW, NAT Gateway, 8 subnets, route tables
+│   ├── security.tf             # Layered ALB / Frontend / Backend / RDS security groups
+│   ├── load-balancer.tf        # Public ALB, target groups, path routing
+│   ├── frontend.tf             # Frontend Launch Template, ASG, CPU scaling
+│   ├── backend.tf              # Backend Launch Template, ASG, CPU scaling
+│   ├── database.tf             # Private encrypted RDS PostgreSQL 16
+│   ├── output.tf               # URLs, DNS, RDS endpoint, and ASG outputs
+│   ├── README.md               # Three-tier AWS deployment guide
+│   └── user-data/
+│       ├── frontend.sh         # Next.js bootstrap script
+│       └── backend.sh          # NestJS + Prisma RDS bootstrap script
 ├── .github/workflows/
 │   ├── terraform.yml           # Terraform validation
 │   └── purge-terraform-state-history.yml
@@ -193,17 +208,15 @@ docker compose up -d --build
 
 **Warning:** `docker compose down -v` deletes the PostgreSQL data volume. Do not use it if you need to keep your data.
 
-# 2. AWS deployment with Terraform
+# 2. AWS deployment with Terraform (three-tier architecture)
 
-The AWS deployment creates an Ubuntu 24.04 EC2 instance and installs the application automatically on first boot. Terraform provisions the infrastructure; EC2 User Data installs Docker and deploys the repository's `main` branch.
+The AWS deployment provisions a multi-AZ three-tier architecture: a public **Application Load Balancer**, private **Frontend** and **Backend Auto Scaling Groups**, a **NAT Gateway**, and an encrypted private **RDS PostgreSQL 16** database.
 
-Detailed Terraform instructions are also available in [terraform/README.md](terraform/README.md).
+See [terraform/README.md](terraform/README.md) for the complete architecture diagram, troubleshooting guide, and teardown instructions.
 
 ## Step 1. Install the required tools
 
-Install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and [Terraform](https://developer.hashicorp.com/terraform/install).
-
-Check that both are installed:
+Install [AWS CLI v2](https://docs.aws.amazon.com/cli/latest/userguide/getting-started-install.html) and [Terraform](https://developer.hashicorp.com/terraform/install):
 
 ```bash
 aws --version
@@ -214,58 +227,33 @@ terraform version
 
 1. Start your AWS Academy Learner Lab.
 2. Open **AWS Details → Show → AWS CLI**.
-3. Copy the complete AWS CLI credentials block and paste it **once** into your Mac terminal. It should contain the three temporary credential exports.
-4. Set the region:
+3. Copy the temporary credentials block and paste it into your terminal.
+4. Set the region and verify identity:
 
 ```bash
 export AWS_DEFAULT_REGION="us-east-1"
 aws sts get-caller-identity
 ```
 
-You do not need to run `aws configure` or create an AWS credentials file. Keep the credentials in your terminal only. They expire when the Learner Lab session ends, so copy a fresh block and paste it again next time. Never commit or share it.
-
-## Step 3. Deploy with one command
-
-From the repository's main folder, run:
+## Step 3. Configure variables and deploy
 
 ```bash
-bash terraform/deploy.sh
+cp terraform/terraform.tfvars.example terraform/terraform.tfvars
+# Edit terraform/terraform.tfvars with strong db_password, jwt_secret (>= 32 chars), and admin_password (>= 24 chars)
+
+terraform -chdir=terraform init
+terraform -chdir=terraform validate
+terraform -chdir=terraform plan
+terraform -chdir=terraform apply
 ```
 
-The helper script automatically:
-- Finds the default VPC and subnet in the selected region.
-- Uses the Learner Lab `vockey` key pair.
-- Detects your public IP and restricts SSH access to it.
-- Creates/configures the Terraform state bucket.
-- Initializes and validates Terraform, then shows the deployment plan.
-- Asks Terraform for approval before creating the EC2 instance.
+## Step 4. Verify the deployment
 
-Review the settings and plan shown by the script. Press Enter when asked to continue, then approve the Terraform plan when prompted. The script creates local `terraform.tfvars` files; these are ignored by Git. Existing variable files are preserved rather than overwritten.
-
-**Before running:** make sure your Learner Lab is active, the `vockey` key pair exists in `us-east-1`, and the lab allows the required S3 and EC2 actions. The helper does not bypass AWS Academy restrictions. If your account has no default VPC/subnet, or uses a different key pair, follow the [detailed Terraform guide](terraform/README.md) to configure those values manually.
-
-## Step 7. Retrieve the instance details
+Allow ~5–8 minutes on first boot while RDS initializes and both EC2 tiers build their Docker images:
 
 ```bash
-terraform output
-terraform output -raw public_ip
-terraform output -raw ssh_command
-```
-
-Connect using the private key that matches the configured EC2 key pair:
-
-```bash
-ssh -i /path/to/your-private-key.pem ubuntu@YOUR_EC2_PUBLIC_IP
-```
-
-## Step 8. Verify first-boot deployment
-
-On the EC2 instance:
-
-```bash
-sudo cloud-init status --wait
-sudo docker ps
-curl http://localhost/api/health
+terraform -chdir=terraform output
+curl "$(terraform -chdir=terraform output -raw api_health_url)"
 ```
 
 Expected health response:
@@ -277,72 +265,23 @@ Expected health response:
 }
 ```
 
-If deployment fails, inspect the User Data and cloud-init logs:
+Open the URLs from `terraform output`:
+- **Frontend:** `application_url`
+- **API health:** `api_health_url`
+- **Swagger docs:** `swagger_url`
+
+To inspect instance logs without SSH, connect via **AWS Systems Manager → Session Manager** (enabled by `LabInstanceProfile`) and check `/var/log/user-data.log` and `docker logs cloudops-backend` / `cloudops-frontend`.
+
+To tear down the stack when finished:
 
 ```bash
-sudo tail -n 200 /var/log/user-data.log
-sudo tail -n 200 /var/log/cloud-init-output.log
-cd /home/ubuntu/cloudops-manager
-sudo docker compose --env-file .env -f docker-compose.prod.yml ps
-sudo docker compose --env-file .env -f docker-compose.prod.yml logs --tail=200
+terraform -chdir=terraform destroy
 ```
-
-## Step 9. Retrieve the initial administrator credentials
-
-During first boot, the User Data script generates a unique random administrator password and stores it in the EC2 instance's `.env` file. The administrator email is:
-
-```text
-admin@cloudops.local
-```
-
-Retrieve the generated credentials on the EC2 instance:
-
-```bash
-sudo grep '^ADMIN_' /home/ubuntu/cloudops-manager/.env
-```
-
-Treat the output as a secret. Do not paste it into GitHub, commit it, or share it in logs or screenshots. Use it to sign in, then change the password if the application supports password changes.
-
-The seed script creates the initial administrator only when the account does not already exist. Restarting the backend will not overwrite an existing administrator password.
-
-## Step 10. Access the deployed application
-
-Open the EC2 public IP in a browser:
-
-```text
-http://YOUR_EC2_PUBLIC_IP
-```
-
-The production Nginx container listens on HTTP port 80 and proxies requests to the frontend and backend. HTTPS is not configured yet.
-
-## Updating an existing EC2 deployment
-
-EC2 User Data runs on first boot; it does not automatically deploy every new GitHub commit. To update the application manually:
-
-```bash
-cd /home/ubuntu/cloudops-manager
-sudo git pull origin main
-sudo docker compose --env-file .env -f docker-compose.prod.yml up -d --build
-```
-
-The backend container applies pending Prisma migrations and runs the seed script on startup. Existing administrator passwords are not reset by the seed script.
-
-Check the deployment:
-
-```bash
-sudo docker compose --env-file .env -f docker-compose.prod.yml ps
-sudo docker compose --env-file .env -f docker-compose.prod.yml logs --tail=100
-curl http://localhost/api/health
-```
-
-Do not use `docker compose down -v` during a routine update; it deletes the PostgreSQL volume.
 
 # 3. Terraform state and Git history security
 
-- Terraform state files and `.tfvars` files are excluded by `.gitignore`.
-- The main infrastructure state is stored in the private S3 backend configured above.
-- The S3 bucket has versioning and encryption enabled, public access blocked, and native state locking.
-- The bootstrap Terraform state remains local unless you separately configure secure storage for it.
+- Terraform state files and `.tfvars` files are excluded by `.gitignore` and `terraform/.gitignore`.
+- Never commit `terraform.tfvars`, `*.tfstate`, or temporary AWS credentials.
 
 The Terraform state files that were previously committed have been deleted from the current branch. To remove them from older commits as well, a manual workflow is available:
 

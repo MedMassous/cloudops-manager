@@ -1,0 +1,23 @@
+# Copy this file to terraform.tfvars and fill in real values before running terraform apply.
+# Never commit terraform.tfvars to Git.
+
+aws_region    = "us-east-1"
+instance_type = "t3.medium"
+
+# Optional override; leave empty to automatically select the latest Ubuntu 24.04 x86_64 AMI.
+ami_id = ""
+
+# Repository deployed by EC2 user-data
+git_repo_url = "https://github.com/MedMassous/cloudops-manager.git"
+git_branch   = "main"
+
+# Database configuration
+db_engine_version = "16"
+db_instance_class = "db.t3.micro"
+db_username       = "cloudops"
+
+# Required sensitive inputs
+db_password    = "replace-with-a-strong-database-password"
+jwt_secret     = "replace-with-at-least-32-random-characters"
+admin_email    = "admin@cloudops.local"
+admin_password = "replace-with-at-least-24-character-admin-password"

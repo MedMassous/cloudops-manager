@@ -13,10 +13,11 @@ resource "aws_lb" "main" {
 }
 
 resource "aws_lb_target_group" "frontend" {
-  name     = "${var.project_name}-frontend"
-  port     = 3000
-  protocol = "HTTP"
-  vpc_id   = aws_vpc.main.id
+  name                 = "${var.project_name}-frontend"
+  port                 = 3000
+  protocol             = "HTTP"
+  vpc_id               = aws_vpc.main.id
+  deregistration_delay = 30
 
   health_check {
     enabled             = true
@@ -32,10 +33,11 @@ resource "aws_lb_target_group" "frontend" {
 }
 
 resource "aws_lb_target_group" "backend" {
-  name     = "${var.project_name}-backend"
-  port     = 3001
-  protocol = "HTTP"
-  vpc_id   = aws_vpc.main.id
+  name                 = "${var.project_name}-backend"
+  port                 = 3001
+  protocol             = "HTTP"
+  vpc_id               = aws_vpc.main.id
+  deregistration_delay = 30
 
   health_check {
     enabled             = true
@@ -72,7 +74,7 @@ resource "aws_lb_listener_rule" "backend" {
 
   condition {
     path_pattern {
-      values = ["/api/*"]
+      values = ["/api/*", "/docs", "/docs/*"]
     }
   }
 }

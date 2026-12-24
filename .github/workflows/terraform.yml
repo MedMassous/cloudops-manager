@@ -32,6 +32,7 @@ jobs:
         working-directory: terraform
 
       - name: Commit formatting changes
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
           if [[ -n "$(git status --porcelain -- terraform)" ]]; then
             git config user.name "github-actions[bot]"
@@ -53,16 +54,7 @@ jobs:
         run: terraform validate
         working-directory: terraform
 
-      - name: Initialize bootstrap configuration
-        run: terraform init -backend=false -input=false
-        working-directory: terraform/bootstrap
-
-      - name: Validate bootstrap configuration
-        run: terraform validate
-        working-directory: terraform/bootstrap
-
       - name: Check shell script syntax
         run: |
-          bash -n terraform/user-data.sh
-          bash -n terraform/bootstrap/create-state-bucket.sh
-          bash -n terraform/deploy.sh
+          bash -n terraform/user-data/backend.sh
+          bash -n terraform/user-data/frontend.sh

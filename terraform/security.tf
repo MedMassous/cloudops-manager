@@ -4,7 +4,7 @@ resource "aws_security_group" "alb" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
-    description = "HTTP"
+    description = "Public HTTP access"
     from_port   = 80
     to_port     = 80
     protocol    = "tcp"
@@ -12,6 +12,7 @@ resource "aws_security_group" "alb" {
   }
 
   egress {
+    description = "Allow ALB outbound traffic to target groups"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -27,6 +28,7 @@ resource "aws_security_group" "frontend" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
+    description     = "Next.js HTTP traffic from ALB only"
     from_port       = 3000
     to_port         = 3000
     protocol        = "tcp"
@@ -34,6 +36,7 @@ resource "aws_security_group" "frontend" {
   }
 
   egress {
+    description = "Allow outbound traffic via NAT Gateway"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -49,6 +52,7 @@ resource "aws_security_group" "backend" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
+    description     = "NestJS API traffic from ALB only"
     from_port       = 3001
     to_port         = 3001
     protocol        = "tcp"
@@ -56,6 +60,7 @@ resource "aws_security_group" "backend" {
   }
 
   egress {
+    description = "Allow outbound traffic to RDS and NAT Gateway"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -71,6 +76,7 @@ resource "aws_security_group" "database" {
   vpc_id      = aws_vpc.main.id
 
   ingress {
+    description     = "PostgreSQL traffic from backend security group only"
     from_port       = 5432
     to_port         = 5432
     protocol        = "tcp"
