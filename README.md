@@ -61,6 +61,8 @@ For local development, the frontend and backend are exposed on ports 3000 and 30
 
 ### AWS three-tier architecture
 
+![CloudOps Manager AWS architecture](docs/cloudops-manager-aws-architecture.png)
+
 ```text
 Internet
    |
@@ -379,7 +381,7 @@ Project diagrams and specifications are maintained in the [docs directory](docs/
 
 | Document | Description |
 |---|---|
-| [AWS architecture](docs/CloudOps-Manager-AWS-Architecture.png) | AWS deployment architecture |
+| [AWS architecture](docs/cloudops-manager-aws-architecture.png) | AWS deployment architecture |
 | [Class diagram](docs/CLASS%20DG.png) | Main application classes and relationships |
 | [Use case diagram](docs/use%20case.png) | Application actors and use cases |
 | [Requirements](docs/requirements.md) | Functional and technical requirements |
